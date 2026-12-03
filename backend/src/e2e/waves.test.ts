@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import { playerStageProgress, playerStates, players } from "../db/schema.js";
+import { DEFAULT_RAGE } from "../modules/combat/rating.js";
 import { advanceWaves, waveCycle } from "../modules/combat/wave.js";
 import { applyPrototypeV12 } from "../modules/content/prototype-v12.js";
 import { withDb } from "../test/db.js";
@@ -29,15 +30,23 @@ async function boot(db: TestDb, name: string, randomInt: (min: number, max: numb
   return { app, headers, playerId: player!.id, at, state, cleared };
 }
 
-const rules = { waveSize: 3, transitionSeconds: 2, reviveSeconds: 3, defenseConstant: 1 };
-const wolf = { hp: 110, attack: 24, defense: 14, interval: 1.5 };
+const rules = { waveSize: 3, transitionSeconds: 2, reviveSeconds: 3, defenseConstant: 1, timeLimitSeconds: 45, rage: DEFAULT_RAGE };
+
+function cycleFrom(state: { hp: number; attack: number; defense: number; interval: number; wave: { monster: { hp: number; attack: number; defense: number; interval: number } } }) {
+  const monster = state.wave.monster;
+  return waveCycle(
+    { hp: state.hp, attack: state.attack, defense: state.defense, interval: state.interval },
+    { hp: monster.hp, attack: monster.attack, defense: monster.defense, interval: monster.interval },
+    rules,
+  );
+}
 
 describe("normal-monster waves (server-deterministic, online only)", () => {
   it("3 s polls for 15 minutes: kills and kill cultivation match the pure wave model exactly (passive 1/s + 3 per kill)", async () => {
     await withDb(async (db) => {
       const { app, at, state } = await boot(db, "wave_a");
       const first = await state();
-      const cycle = waveCycle({ hp: first.hp, attack: first.attack, defense: first.defense, interval: first.interval }, wolf, rules);
+      const cycle = cycleFrom(first);
       expect(first.wave).toMatchObject({ available: true, stageSlug: "lianqi_1", monster: { name: "青鬃狼", artKey: "wolf", killCultivation: 3 }, waveSize: 3 });
       expect(first.wave.cycleSeconds).toBeCloseTo(cycle.cycleSeconds, 3);
       let kills = 0;
@@ -101,7 +110,7 @@ describe("normal-monster waves (server-deterministic, online only)", () => {
       at(12);
       const results = await Promise.all([state(), state(), state(), state(), state()]);
       const total = results.reduce((sum, row) => sum + row.lastSettle.kills, 0);
-      const cycle = waveCycle({ hp: results[0].hp, attack: results[0].attack, defense: results[0].defense, interval: results[0].interval }, wolf, rules);
+      const cycle = cycleFrom(results[0]);
       expect(total).toBe(advanceWaves(0, 12, cycle).kills);
       expect(Math.max(...results.map((row) => row.cultivation))).toBe(12 + total * 3);
       await app.close();

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4f654eb0fe030"
-path="res://.godot/imported/skill_wind.png-d38e95ea145f4fb69c0c5e10a188fe24.ctex"
+uid="uid://b4peab5dx2u1q"
+path="res://.godot/imported/skill_wind.png-276c85ffe51f6d46461d23cd236c5de9.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/skill_wind.png"
-dest_files=["res://.godot/imported/skill_wind.png-d38e95ea145f4fb69c0c5e10a188fe24.ctex"]
+dest_files=["res://.godot/imported/skill_wind.png-276c85ffe51f6d46461d23cd236c5de9.ctex"]
 
 [params]
 

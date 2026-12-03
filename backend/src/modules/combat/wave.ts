@@ -1,4 +1,5 @@
-import { simulateBattle, type BattleSide } from "./battle.js";
+import { simulateBattle, type BattleSide, type CombatSkill } from "./battle.js";
+import type { RageRule } from "./rating.js";
 
 export type WaveMonster = BattleSide;
 
@@ -7,6 +8,9 @@ export type WaveConfig = {
   transitionSeconds: number;
   reviveSeconds: number;
   defenseConstant: number;
+  /** 和首领战同一个时限。不传则用 45 秒，不再用 600 秒把打不过的怪磨死。 */
+  timeLimitSeconds?: number;
+  rage?: RageRule;
 };
 
 export type WaveEvent = { t: number; kind: "kill" | "death" };
@@ -27,7 +31,7 @@ export type WaveCycle = {
  * 中间不回血；打输就阵亡，过 reviveSeconds 后原地复活回满血，这只算没打死；一波之后有转场，转场时回满血。
  * 普通波次大招只做表演，不参与结算，所以这里只有普攻。纯函数，没有随机。
  */
-export function waveCycle(player: BattleSide, monster: WaveMonster, config: WaveConfig): WaveCycle {
+export function waveCycle(player: BattleSide, monster: WaveMonster, config: WaveConfig, skills: CombatSkill[] = []): WaveCycle {
   let hp = player.hp;
   let total = 0;
   let kills = 0;
@@ -35,7 +39,12 @@ export function waveCycle(player: BattleSide, monster: WaveMonster, config: Wave
   let minHpPct = 100;
   const events: WaveEvent[] = [];
   for (let index = 0; index < config.waveSize; index += 1) {
-    const fight = simulateBattle({ ...player, hp }, monster, { timeLimitSeconds: 600, defenseConstant: config.defenseConstant });
+    const fight = simulateBattle(
+      { ...player, hp },
+      monster,
+      { timeLimitSeconds: config.timeLimitSeconds ?? 45, defenseConstant: config.defenseConstant, rage: config.rage },
+      skills,
+    );
     total += fight.durationSeconds;
     if (!fight.win) {
       deaths += 1;

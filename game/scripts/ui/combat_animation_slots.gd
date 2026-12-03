@@ -70,7 +70,10 @@ func play_slot(side: String, slot: String, event: Dictionary = {}) -> void:
 	var actor := _unified_actor(side)
 	if actor != null:
 		actor.call("play_slot", slot, event, speed)
-		# Preserve the base page's result-banner/wait contract while the actor owns bodies.
+		if slot in ["attack", "skill", "ult"]:
+			var shown := event.duplicate()
+			shown["kind"] = "ult" if slot in ["skill", "ult"] else "attack"
+			fx.call("on_event", shown)
 		if side == "player" and slot in ["win", "lose"]:
 			fx.call("play_result", slot == "win", str(event.get("reason", "")))
 		return
@@ -106,6 +109,11 @@ func play_slot(side: String, slot: String, event: Dictionary = {}) -> void:
 	elif slot in ["win", "lose"] and side == "player":
 		fx.call("play_result", slot == "win", str(event.get("reason", "")))
 
+
+func set_enemy_art(art_key: String) -> void:
+	var actor: Node = _actors.get("boss")
+	if is_instance_valid(actor) and actor.has_method("set_art_key"):
+		actor.call("set_art_key", art_key)
 
 func apply_saved_playback(payload: Dictionary) -> void:
 	for side in ["player", "boss"]:

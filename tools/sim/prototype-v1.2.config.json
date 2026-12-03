@@ -162,7 +162,7 @@
       "name": "金丹二层",
       "major": "core",
       "gainPerTick": 9,
-      "costToNext": 504000,
+      "costToNext": 2500000,
       "stats": {
         "hp": 2460,
         "attack": 246,
@@ -175,7 +175,7 @@
       "name": "金丹三层",
       "major": "core",
       "gainPerTick": 9,
-      "costToNext": null,
+      "costToNext": 800000,
       "stats": {
         "hp": 2950,
         "attack": 295,

@@ -51,12 +51,12 @@ describe("trial puppets", () => {
       expect(listed.map((row) => row.displayName)).toEqual(["刚入门", "练气带剑", "手填门槛"]);
       expect(listed.find((row) => row.id === mortal.id)).toMatchObject({
         kindName: "按配置算",
-        power: 14,
+        power: 23,
         attack: 10,
         hp: 100,
         problem: null,
       });
-      expect(listed.find((row) => row.id === armed.id)).toMatchObject({ attack: 45, hp: 150, power: 51 });
+      expect(listed.find((row) => row.id === armed.id)).toMatchObject({ attack: 45, hp: 150, power: 60 });
       expect(listed.find((row) => row.id === probe.id)).toMatchObject({
         kindName: "手填属性",
         attack: 45,

@@ -25,6 +25,9 @@ import { allocateServants, buySeed, claimAlchemy, claimGarden, plantSeed, readDo
 const DONGFU_ITEMS = [
   { slug: "seed_lingcao", displayName: "灵草种子", kind: "material", quality: "green", stackable: true },
   { slug: "seed_qingxin", displayName: "清心草种子", kind: "material", quality: "blue", stackable: true },
+  { slug: "seed_ninglu", displayName: "凝露种子", kind: "material", quality: "blue", stackable: true },
+  { slug: "herb_ninglu", displayName: "凝露草", kind: "material", quality: "blue", stackable: true },
+  { slug: "pill_ninglu", displayName: "凝露丹", kind: "pill", quality: "blue", stackable: true, effect: { cultivationGain: 800 } },
   { slug: "herb_lingcao", displayName: "灵草", kind: "material", quality: "green", stackable: true },
   { slug: "herb_qingxin", displayName: "清心草", kind: "material", quality: "blue", stackable: true },
   {
@@ -121,7 +124,7 @@ describe("dongfu v1 garden + alchemy", () => {
       await db.update(playerStates).set({ spiritStones: 50 }).where(eq(playerStates.playerId, player.playerId));
       const world = (await loadCurrentWorld(db))!;
       const first = await withTransaction(db, (tx) => readDongfuState(tx, world, player.playerId, now));
-      expect(first.seedOffers).toHaveLength(2);
+      expect(first.seedOffers).toHaveLength(3);
       const seeds = await db.select().from(playerItems).where(eq(playerItems.playerId, player.playerId));
       const bySlug = Object.fromEntries(seeds.filter((r) => r.isStack).map((r) => [r.itemSlug, r.quantity]));
       expect(bySlug.seed_lingcao).toBe(120);

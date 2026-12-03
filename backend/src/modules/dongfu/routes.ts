@@ -17,7 +17,9 @@ import {
   trialAlchemy,
   upgradeFacility,
   upgradePuppetLine,
+  readDongfuState,
 } from "./actions.js";
+import { cancelScripture, claimScripture, startScripture } from "./scripture.js";
 import type { DongfuPuppetLineId } from "./config.js";
 
 function idempotencyKey(header: string | string[] | undefined): string {
@@ -220,5 +222,41 @@ export async function registerDongfuRoutes(
     return withIdempotency(deps.db, playerId, idempotencyKey(request.headers["idempotency-key"]), "dongfu-forge-claim", deps.now(), (tx, world) =>
       claimForge(tx, world, playerId, { jobId: body.jobId as string | undefined }, deps.now()),
     );
+  });
+
+  app.post("/me/dongfu/scripture/start", async (request) => {
+    const playerId = request.actor!.actorId;
+    const body = (request.body ?? {}) as { skillSlug?: unknown };
+    if (typeof body.skillSlug !== "string" || !body.skillSlug) {
+      throw new AppError("INVALID_INPUT", "请选择要研修的功法");
+    }
+    return withIdempotency(deps.db, playerId, idempotencyKey(request.headers["idempotency-key"]), "dongfu-scripture-start", deps.now(), async (tx, world) => {
+      await startScripture(tx, world, playerId, body.skillSlug as string, deps.now());
+      return { dongfu: await readDongfuState(tx, world, playerId, deps.now()) };
+    });
+  });
+
+  app.post("/me/dongfu/scripture/cancel", async (request) => {
+    const playerId = request.actor!.actorId;
+    const body = (request.body ?? {}) as { jobId?: unknown };
+    if (typeof body.jobId !== "string" || !body.jobId) {
+      throw new AppError("INVALID_INPUT", "请选择要取消的研修");
+    }
+    return withIdempotency(deps.db, playerId, idempotencyKey(request.headers["idempotency-key"]), "dongfu-scripture-cancel", deps.now(), async (tx, world) => {
+      await cancelScripture(tx, world, playerId, body.jobId as string, deps.now());
+      return { dongfu: await readDongfuState(tx, world, playerId, deps.now()) };
+    });
+  });
+
+  app.post("/me/dongfu/scripture/claim", async (request) => {
+    const playerId = request.actor!.actorId;
+    const body = (request.body ?? {}) as { jobId?: unknown };
+    if (body.jobId !== undefined && (typeof body.jobId !== "string" || !body.jobId)) {
+      throw new AppError("INVALID_INPUT", "研修编号不正确");
+    }
+    return withIdempotency(deps.db, playerId, idempotencyKey(request.headers["idempotency-key"]), "dongfu-scripture-claim", deps.now(), async (tx, world) => {
+      const names = await claimScripture(tx, world, playerId, body.jobId as string | undefined, deps.now());
+      return { dongfu: await readDongfuState(tx, world, playerId, deps.now()), names };
+    });
   });
 }

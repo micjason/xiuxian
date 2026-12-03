@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://40d98f3baba38"
-path="res://.godot/imported/avatar_blue_round.png-e7eaaec2324ced431a5eaa5628c80fa9.ctex"
+uid="uid://c56l8jbaow6g"
+path="res://.godot/imported/avatar_blue_round.png-7bda4fff9ee74770abb3a96ff8bf217d.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/outfit/avatar/avatar_blue_round.png"
-dest_files=["res://.godot/imported/avatar_blue_round.png-e7eaaec2324ced431a5eaa5628c80fa9.ctex"]
+dest_files=["res://.godot/imported/avatar_blue_round.png-7bda4fff9ee74770abb3a96ff8bf217d.ctex"]
 
 [params]
 

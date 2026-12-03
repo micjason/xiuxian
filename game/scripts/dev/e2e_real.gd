@@ -114,20 +114,24 @@ func _battle() -> void:
 	var bag_gate: Dictionary = page.get("_gate")
 	_out("gate_state", bag_gate)
 	await _shot("real_02_battle_ready")
-	page.submit_requested.connect(func(_slug: String, taps: Array) -> void: _out("uploaded_taps", taps))
 	page._on_start()
-	if page.phase != BattlePage.Phase.RUNNING:
+	var guard := 0
+	while page.phase != BattlePage.Phase.RUNNING and page.phase != BattlePage.Phase.RESULT and guard < 80:
+		await get_tree().create_timer(0.1).timeout
+		guard += 1
+	_out("phase_after_start", page.phase)
+	_out("combat_id", page.combat_id)
+	if page.phase != BattlePage.Phase.RUNNING and page.phase != BattlePage.Phase.RESULT:
 		_out("blocked", true)
 		return
-	var guard := 0
-	var shot_mid := false
-	while page.phase == BattlePage.Phase.RUNNING and guard < 400:
-		page.step(0.25)
-		if page.fight.ult_ready() and page.fight.taps.is_empty():
-			if not shot_mid:
-				shot_mid = true
-				await _shot("real_03_battle_ult_ready")
-			pass  # 第四批：大招全自动，没有点击
+	page.speed = 3
+	guard = 0
+	while page.phase == BattlePage.Phase.RUNNING and guard < 900:
+		await get_tree().create_timer(0.1).timeout
+		guard += 1
+	guard = 0
+	while page.phase != BattlePage.Phase.RESULT and guard < 80:
+		await get_tree().create_timer(0.1).timeout
 		guard += 1
 	var predicted_win := page.fight.win
 	var predicted_duration := page.fight.duration

@@ -707,6 +707,12 @@ func _show_idle_locations() -> void:
 
 ## 章节页签（SPEC_Q §14.5）：当前章橙色、已解锁奶油色、未解锁灰色带锁和条件（不可点）。
 func _chapter_tabs() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.name = "ChapterTabsScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 112)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := UiKit.hbox(12)
 	row.name = "ChapterTabs"
 	for chapter in _chapters:
@@ -716,8 +722,8 @@ func _chapter_tabs() -> Control:
 		var tab := Button.new()
 		tab.name = "ChapterTab_%s" % (slug if not slug.is_empty() else "other")
 		tab.focus_mode = Control.FOCUS_NONE
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.custom_minimum_size = Vector2(0, 96)
+		tab.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		tab.custom_minimum_size = Vector2(188, 96)
 		var fill := UiTokens.Q_ORANGE if on else (UiTokens.Q_CREAM if open else Color("d9d0c6"))
 		var box := QSkin.custom(fill, UiTokens.Q_COCOA, 4, 30, 5, 12, 4)
 		for state in ["normal", "hover", "pressed", "disabled"]:
@@ -733,14 +739,22 @@ func _chapter_tabs() -> Control:
 		var label := QKit.outlined(text, 38, UiTokens.Q_WHITE, UiTokens.Q_COCOA, 8, HORIZONTAL_ALIGNMENT_CENTER) if on else QKit.title(text, 38, UiTokens.TEXT if open else UiTokens.TEXT_DISABLED, HORIZONTAL_ALIGNMENT_CENTER)
 		label.clip_text = true
 		column.add_child(label)
-		if not open and not str(chapter.lock_text).is_empty():
-			var hint := UiKit.label(str(chapter.lock_text).replace("击败章末首领", "需击败").replace("击败首领", "需击败").replace("击败精英", "需击败").replace("「", "").replace("」", ""), 24, UiTokens.TEXT_DISABLED, HORIZONTAL_ALIGNMENT_CENTER)
+		if not open:
+			var raw := str(chapter.lock_text)
+			var short := "未解锁"
+			var left := raw.find("「")
+			var right := raw.find("」")
+			if left >= 0 and right > left:
+				short = raw.substr(left + 1, right - left - 1)
+			var hint := UiKit.label(short, 22, UiTokens.TEXT_DISABLED, HORIZONTAL_ALIGNMENT_CENTER)
 			hint.clip_text = true
+			hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			column.add_child(hint)
 		tab.disabled = not open
 		tab.pressed.connect(func() -> void: select_tab(slug))
 		row.add_child(tab)
-	return row
+	scroll.add_child(row)
+	return scroll
 
 
 ## 第四批：章节页签下面一条「今日首领挑战 剩余/总数」（全局，所有首领共用；首次挑战不耗）。
@@ -827,6 +841,12 @@ func _stage_card(card_data: Dictionary, power: int) -> Control:
 		line.name = "PowerLine"
 		_ellipsis(line)
 		info.add_child(line)
+	var hint := str(card_data.get("trial_hint", ""))
+	if not hint.is_empty():
+		var hint_line := UiKit.label(hint, 28, Color("66554a"))
+		hint_line.name = "TrialHint"
+		_ellipsis(hint_line)
+		info.add_child(hint_line)
 	var button := QKit.button("未解锁" if not playable else ("再战" if bool(card_data.cleared) else "挑战"), "o" if playable else "g", 112, 40)
 	button.name = "Challenge_%s" % slug
 	button.custom_minimum_size = Vector2(216, 112)

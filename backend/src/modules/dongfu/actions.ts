@@ -9,6 +9,7 @@ import {
   playerDongfuForge,
   playerDongfuPlots,
   playerItems,
+  playerSkills,
   playerStates,
 } from "../../db/schema.js";
 import type { Tx } from "../../db/tx.js";
@@ -16,6 +17,8 @@ import { AppError } from "../../shared/errors.js";
 import type { ContentSnapshot } from "../content/validate.js";
 import { applyActiveBuff } from "../loop/active-buffs.js";
 import { addStack, stackCount, takeStack } from "../loop/bag.js";
+import { bossTrialConfig } from "../combat/boss-trial.js";
+import { openCraftCount, scriptureView } from "./scripture.js";
 import { readGameRules } from "../content/rules.js";
 import { rewardDayKey } from "../progress/day.js";
 import { recipeOf, requireDongfu, seedOf, type DongfuConfig, type DongfuPuppetLineId, type DongfuRecipeConfig, type DongfuUpgradeTier } from "./config.js";
@@ -28,6 +31,18 @@ import {
   type PuppetProgressState,
 } from "./puppet-lines.js";
 import { blueprintOf, outputSlugForQuality, rollForgeQuality, type ForgeQuality } from "./forge.js";
+
+const ALCHEMY_RANKS = [
+  { xp: 400, name: "丹仙" },
+  { xp: 150, name: "丹圣" },
+  { xp: 60, name: "丹师" },
+  { xp: 20, name: "丹徒" },
+  { xp: 0, name: "学徒" },
+] as const;
+
+export function alchemyRankName(xp: number): string {
+  return ALCHEMY_RANKS.find((row) => xp >= row.xp)?.name ?? "学徒";
+}
 import { grantEquipment } from "../player/grant.js";
 import {
   isSourceSinkConnected,
@@ -84,7 +99,8 @@ export type DongfuStateDto = {
   alchemyQueueLength: number;
   plots: DongfuPlotDto[];
   alchemy: DongfuAlchemyDto[];
-  claimable: { plots: number; alchemy: number };
+  claimable: { plots: number; alchemy: number; scripture: number };
+  scripture: Awaited<ReturnType<typeof scriptureView>>;
   allocation: { garden: number; alchemy: number };
   servantTotal: number;
   gardenLevel: number;
@@ -100,6 +116,7 @@ export type DongfuStateDto = {
   recipes: DongfuRecipeClientDto[];
   discoveredRecipeSlugs: string[];
   alchemyXp: number;
+  alchemyRank: string;
   trial: {
     slotCount: number;
     dailyLimit: number;
@@ -459,6 +476,7 @@ export async function readDongfuState(tx: Tx, world: World, playerId: string, no
   const usage = trialUsage(progress, dayKey);
   const trialCap = config.alchemyTrialDailyLimit + usage.extraBought;
   const trialLeft = Math.max(0, trialCap - usage.count);
+  const scripture = await withScripturePreview(tx, world, playerId, await scriptureView(tx, world, playerId, now));
   return {
     plotCount: sizes.plotCount,
     alchemyQueueLength: sizes.alchemyQueueLength,
@@ -467,6 +485,7 @@ export async function readDongfuState(tx: Tx, world: World, playerId: string, no
     claimable: {
       plots: plots.filter((p) => p.status === "ready").length,
       alchemy: alchemy.filter((j) => j.status === "ready").length,
+      scripture: scripture.claimable,
     },
     allocation: { garden: progress.gardenAllocation, alchemy: progress.alchemyAllocation },
     servantTotal: progress.servantTotal,
@@ -483,6 +502,7 @@ export async function readDongfuState(tx: Tx, world: World, playerId: string, no
     recipes: recipesForClient(config, discovered),
     discoveredRecipeSlugs: [...discovered],
     alchemyXp: progress.alchemyXp ?? 0,
+    alchemyRank: alchemyRankName(progress.alchemyXp ?? 0),
     trial: {
       slotCount: config.alchemyTrialSlotCount,
       dailyLimit: config.alchemyTrialDailyLimit,
@@ -500,7 +520,53 @@ export async function readDongfuState(tx: Tx, world: World, playerId: string, no
     gardenSeedReturnChance: config.gardenSeedReturnChance,
     alchemyRepeatSeconds: config.alchemyRepeatSeconds,
     hubEntries: ["puppet", "garden", "alchemy", "forge"],
+    scripture,
   };
+}
+
+async function withScripturePreview<T extends Awaited<ReturnType<typeof scriptureView>>>(tx: Tx, world: World, playerId: string, scripture: T): Promise<T> {
+  const { battleConfigOf, battleSkillsOf, combatStats } = await import("../loop/actions.js");
+  const { simulateBattle } = await import("../combat/battle.js");
+  const [state] = await tx.select().from(playerStates).where(eq(playerStates.playerId, playerId)).limit(1);
+  if (!state) return scripture;
+  const stage = world.stages.find((row) => row.slug === (state.idleStageSlug || state.realmSlug)) ?? world.stages.find((row) => row.slug === state.realmSlug);
+  const boss = stage?.bosses?.[0];
+  if (!stage || !boss || boss.hp <= 0) return scripture;
+  const items = await tx.select().from(playerItems).where(eq(playerItems.playerId, playerId));
+  const skills = await tx.select().from(playerSkills).where(eq(playerSkills.playerId, playerId));
+  const equipped = items.filter((item) => item.equippedSlot).map((item) => ({ slug: item.itemSlug, enhanceLevel: item.enhanceLevel }));
+  const trial = bossTrialConfig(boss.trial);
+  const secondsOf = (masteryOf: Map<string, number>) => {
+    const running = skills
+      .filter((skill) => skill.runningSlot)
+      .map((skill) => ({ skillSlug: skill.skillSlug, runningSlot: skill.runningSlot, level: skill.level, mastery: masteryOf.get(skill.skillSlug) ?? skill.mastery ?? 0 }));
+    const stats = combatStats(world, state.realmSlug, equipped, running.map((skill) => ({ slug: skill.skillSlug, level: skill.level, mastery: skill.mastery })));
+    const fight = simulateBattle(
+      { attack: stats.attack, defense: stats.defense, hp: stats.hp, interval: stats.interval },
+      { attack: boss.attack, defense: boss.defense, hp: boss.hp, interval: boss.interval },
+      { ...battleConfigOf(world), ...(trial ? { trial } : {}), random: () => 1 },
+      battleSkillsOf(world, state.realmSlug, running),
+    );
+    return Math.round(fight.durationSeconds * 10) / 10;
+  };
+  try {
+    const current = new Map(skills.map((skill) => [skill.skillSlug, skill.mastery ?? 0]));
+    const nowSeconds = secondsOf(current);
+    return {
+      ...scripture,
+      bossName: boss.name,
+      skills: scripture.skills.map((skill) => {
+        if (!skills.some((row) => row.skillSlug === skill.skillSlug && row.runningSlot) || skill.nextMastery == null) {
+          return skill;
+        }
+        const next = new Map(current);
+        next.set(skill.skillSlug, skill.nextMastery);
+        return { ...skill, nowSeconds, nextSeconds: secondsOf(next) };
+      }),
+    };
+  } catch {
+    return scripture;
+  }
 }
 
 async function buildForgeDto(tx: Tx, config: DongfuConfig, progress: DongfuProgress, playerId: string, now: Date) {
@@ -685,12 +751,8 @@ export async function startAlchemy(
     throw new AppError("FORBIDDEN", "尚未悟得该丹方");
   }
   const queueLength = sizesOf(config, progress).alchemyQueueLength;
-  const open = await tx
-    .select({ id: playerDongfuAlchemy.id })
-    .from(playerDongfuAlchemy)
-    .where(and(eq(playerDongfuAlchemy.playerId, playerId), isNull(playerDongfuAlchemy.claimedAt)));
-  if (open.length >= queueLength) {
-    throw new AppError("QUEUE_FULL");
+  if ((await openCraftCount(tx, playerId)) >= queueLength) {
+    throw new AppError("QUEUE_FULL", "炼丹和藏经阁共用队列，现在没有空位");
   }
   const items = await loadBagItems(tx, playerId);
   for (const cost of recipe.costs) {
@@ -879,15 +941,17 @@ export async function buySeed(
 
 /**
  * 使用丹药（由 loop/useItem 调用）。
- * - cultivationGain：立刻加修为
+ * - cultivationGain：立刻加固定修为
+ * - cultivationGainBp：按当前境界突破消耗的万分比加修为
  * - buffStat/buffBp/durationSeconds：经 applyActiveBuff 写入 player_active_buffs（表以 0060 为准；战斗结算读取未过期行）
  */
 export async function applyPillUse(
   tx: Tx,
   playerId: string,
   item: { id: string; itemSlug: string; quantity: number; isStack: boolean },
-  effect: { cultivationGain?: number; buffStat?: string; buffBp?: number; durationSeconds?: number },
+  effect: { cultivationGain?: number; cultivationGainBp?: number; buffStat?: string; buffBp?: number; durationSeconds?: number },
   now: Date,
+  breakthroughCost = 0,
 ) {
   if (item.isStack && item.quantity > 1) {
     await tx.update(playerItems).set({ quantity: item.quantity - 1 }).where(eq(playerItems.id, item.id));
@@ -895,12 +959,16 @@ export async function applyPillUse(
     await tx.delete(playerItems).where(eq(playerItems.id, item.id));
   }
 
-  if (typeof effect.cultivationGain === "number" && effect.cultivationGain > 0) {
+  const fromRatio = typeof effect.cultivationGainBp === "number" && effect.cultivationGainBp > 0
+    ? Math.max(1, Math.round((breakthroughCost * effect.cultivationGainBp) / 10000))
+    : 0;
+  const gain = fromRatio > 0 ? fromRatio : effect.cultivationGain;
+  if (typeof gain === "number" && gain > 0) {
     await tx
       .update(playerStates)
-      .set({ cultivation: sql`${playerStates.cultivation} + ${effect.cultivationGain}` })
+      .set({ cultivation: sql`${playerStates.cultivation} + ${gain}` })
       .where(eq(playerStates.playerId, playerId));
-    return { itemSlug: item.itemSlug, cultivationGain: effect.cultivationGain };
+    return { itemSlug: item.itemSlug, cultivationGain: gain };
   }
 
   if (effect.buffStat && typeof effect.buffBp === "number" && typeof effect.durationSeconds === "number") {

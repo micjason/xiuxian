@@ -36,6 +36,8 @@ export type BattlePreviewDocument = {
   schemaVersion: 1;
   characterClipId: string | null;
   opponentClipId: string | null;
+  /** 预演里这一下使用的技能素材。空则飞出物和爆开仍汇总全部素材。 */
+  skillClipId: string | null;
   characterSide: Side;
   attackerSide: Side;
   demoNumber: string;
@@ -56,6 +58,7 @@ export function emptyDocument(): BattlePreviewDocument {
     schemaVersion: 1,
     characterClipId: null,
     opponentClipId: null,
+    skillClipId: null,
     characterSide: "left",
     attackerSide: "left",
     demoNumber: "123",
@@ -83,9 +86,14 @@ export function visibleActionFrames(clip: PreviewClip | null, action: ActionId):
   return clip.frames.filter((frame) => !frame.hidden && frame.action === action);
 }
 
+function effectSource(doc: BattlePreviewDocument): PreviewClip[] {
+  if (!doc.skillClipId) return doc.clips;
+  return doc.clips.filter((clip) => clip.id === doc.skillClipId);
+}
+
 export function effectFrames(doc: BattlePreviewDocument, action: "projectile" | "impact"): PreviewFrame[] {
   const frames: PreviewFrame[] = [];
-  for (const clip of doc.clips) {
+  for (const clip of effectSource(doc)) {
     for (const frame of clip.frames) {
       if (!frame.hidden && frame.action === action) frames.push(frame);
     }
@@ -123,7 +131,7 @@ export function clientPlayback(doc: BattlePreviewDocument | null): {
     }
   }
   for (const action of ["projectile", "impact"] as const) {
-    for (const clip of doc.clips) {
+    for (const clip of effectSource(doc)) {
       for (const frame of clip.frames) {
         if (!frame.hidden && frame.action === action) {
           actions[action].push({ clipId: clip.id, name: frame.name, durationMs: frame.durationMs });

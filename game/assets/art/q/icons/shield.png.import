@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://86029d0750fda"
-path="res://.godot/imported/shield.png-451c96895f31d15a62f534cfd77087f5.ctex"
+uid="uid://dcw2weup6w12j"
+path="res://.godot/imported/shield.png-7c856b4c517ee39b2acf6fcc727bb93c.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/shield.png"
-dest_files=["res://.godot/imported/shield.png-451c96895f31d15a62f534cfd77087f5.ctex"]
+dest_files=["res://.godot/imported/shield.png-7c856b4c517ee39b2acf6fcc727bb93c.ctex"]
 
 [params]
 

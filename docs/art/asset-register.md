@@ -2,7 +2,7 @@
 
 新增占位或正式素材时追加记录。没有来源与许可证信息的素材不得进入发布包。
 
-行囊 / 装备出图提示词见 `docs/art/chatgpt-image-prompts-bag.md`。行囊页骨架提示词见 `docs/art/image2-prompts-bag-page-2026-09-13.md`。生成后按本表逐条登记再进包。
+行囊 / 装备出图提示词见 `docs/art/chatgpt-image-prompts-bag.md`。行囊页骨架提示词见 `docs/art/image2-prompts-bag-page-2026-09-13.md`。战斗预览占位帧的正式图提示词见 `docs/art/image2-prompts-battle-preview.md`。生成后按本表逐条登记再进包。
 
 ## bag_page_temp_2026_09_13
 

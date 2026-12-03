@@ -86,7 +86,7 @@ describe("batch ② manual gear", () => {
       expect(updated.status).toBe(200);
       const [edited] = await db.select().from(contentItems).where(eq(contentItems.slug, "gear_m_0001"));
       expect(edited).toMatchObject({ displayName: "青云剑·改", quality: "orange", attack: 55 });
-      expect((await call("PUT", "/admin/draft/gear/manual/gear_major1_weapon_white", { displayName: "x", iconKey: "x", slot: "weapon", quality: "white", requiredRealmOrder: 1, attack: 1 })).status).toBe(404);
+      expect((await call("PUT", "/admin/draft/gear/manual/gear_missing_white", { displayName: "x", iconKey: "x", slot: "weapon", quality: "white", requiredRealmOrder: 1, attack: 1 })).status).toBe(404);
     });
   });
 
@@ -112,7 +112,7 @@ describe("batch ② sets", () => {
       const members = await db.select().from(contentItems).where(eq(contentItems.setSlug, "set_qingyun"));
       expect(members.map((row) => row.slug).sort()).toEqual([blade, crown].sort());
       // 公式装备不能进套装
-      const formula = await call("PUT", "/admin/draft/gear-sets/set_qingyun", { displayName: "青云套", tiers: [{ pieces: 2, stats: [{ stat: "attack", mode: "pct", value: 5 }] }], members: [blade, "gear_major1_clothes_white"] });
+      const formula = await call("PUT", "/admin/draft/gear-sets/set_qingyun", { displayName: "青云套", tiers: [{ pieces: 2, stats: [{ stat: "attack", mode: "pct", value: 5 }] }], members: [blade, "gear_qi_clothes_white"] });
       expect(formula.status).toBe(400);
       expect(formula.body.error.message).toContain("公式装备");
       // 同部位重复
@@ -233,7 +233,7 @@ describe("batch ② admin reissue", () => {
       const found = await call("GET", "/admin/grants/players?q=b2_");
       expect(found.body[0]).toMatchObject({ id: playerId, username: "b2_player" });
       const requestId = randomUUID();
-      const input = { playerId, itemId: "gear_major1_weapon_purple", count: 2, reason: "补偿 · 服务器故障", note: "工单 7", requestId };
+      const input = { playerId, itemId: "gear_qi_weapon_purple", count: 2, reason: "补偿 · 服务器故障", note: "工单 7", requestId };
       const first = await call("POST", "/admin/grants", input);
       expect(first.status).toBe(200);
       expect(first.body.granted).toHaveLength(2);
@@ -246,14 +246,14 @@ describe("batch ② admin reissue", () => {
       expect((await call("POST", "/admin/grants", { ...input, requestId: randomUUID(), count: 21 })).status).toBe(400);
       const log = await call("GET", "/admin/grants?source=admin_grant");
       expect(log.body.total).toBe(1);
-      expect(log.body.rows[0]).toMatchObject({ username: "b2_player", itemSlug: "gear_major1_weapon_purple", count: 2, source: "admin_grant", operator: "owner_b2", reason: "补偿 · 服务器故障", note: "工单 7" });
+      expect(log.body.rows[0]).toMatchObject({ username: "b2_player", itemSlug: "gear_qi_weapon_purple", count: 2, source: "admin_grant", operator: "owner_b2", reason: "补偿 · 服务器故障", note: "工单 7" });
       expect((await call("GET", "/admin/grants?source=stage_drop")).body.total).toBe(0);
       expect((await call("GET", "/admin/grants?source=nope")).status).toBe(400);
 
       // 补发抽屉：多人 × 多件，一个补发单号；重复提交不多发；备注必填
       await app.inject({ method: "POST", url: "/api/v1/auth/register", payload: { username: "b2_other", password: "correct-horse" } });
       const [other] = await db.select().from(players).where(eq(players.usernameLower, "b2_other"));
-      const batch = { playerIds: [playerId, other!.id], items: [{ itemId: "gear_major1_weapon_blue", count: 1 }, { itemId: "gear_major1_helmet_blue", count: 2 }], reason: "补偿 · 奖励未到账", note: "工单 #2031", batchId: "batch_test_0001" };
+      const batch = { playerIds: [playerId, other!.id], items: [{ itemId: "gear_qi_weapon_blue", count: 1 }, { itemId: "gear_qi_helmet_blue", count: 2 }], reason: "补偿 · 奖励未到账", note: "工单 #2031", batchId: "batch_test_0001" };
       const sent = await call("POST", "/admin/grants/batch", batch);
       expect(sent.body).toMatchObject({ players: 2, granted: 6 });
       await call("POST", "/admin/grants/batch", batch);
@@ -271,9 +271,9 @@ describe("batch ② config overview: newbie + skill slots", () => {
   it("saves starting realm and starter items; new players get them", async () => {
     await withDb(async (db) => {
       const { call, app } = await boot(db);
-      const saved = await call("PUT", "/admin/draft/config-overview", { newbie: { startingRealmSlug: "lianqi_2", starterItems: [{ itemSlug: "gear_major1_weapon_white", quantity: 1 }, { itemSlug: "enh_stone_low", quantity: 5 }] } });
+      const saved = await call("PUT", "/admin/draft/config-overview", { newbie: { startingRealmSlug: "lianqi_2", starterItems: [{ itemSlug: "gear_qi_weapon_white", quantity: 1 }, { itemSlug: "enh_stone_low", quantity: 5 }] } });
       expect(saved.status).toBe(200);
-      expect(saved.body.newbie).toMatchObject({ startingRealmSlug: "lianqi_2", starterItems: [{ itemSlug: "gear_major1_weapon_white", quantity: 1 }, { itemSlug: "enh_stone_low", quantity: 5 }] });
+      expect(saved.body.newbie).toMatchObject({ startingRealmSlug: "lianqi_2", starterItems: [{ itemSlug: "gear_qi_weapon_white", quantity: 1 }, { itemSlug: "enh_stone_low", quantity: 5 }] });
       expect((await call("PUT", "/admin/draft/config-overview", { newbie: { startingRealmSlug: "nope" } })).status).toBe(400);
       expect((await call("PUT", "/admin/draft/config-overview", { newbie: { starterItems: [{ itemSlug: "nope", quantity: 1 }] } })).status).toBe(400);
       expect((await call("PUT", "/admin/draft/config-overview", { newbie: { starterItems: [{ itemSlug: "enh_stone_low", quantity: 0 }] } })).status).toBe(400);
@@ -283,7 +283,7 @@ describe("batch ② config overview: newbie + skill slots", () => {
       expect(state.realmSlug).toBe("lianqi_2");
       const [player] = await db.select().from(players).where(eq(players.usernameLower, "newbie_b2"));
       const bag = await db.select().from(playerItems).where(eq(playerItems.playerId, player!.id));
-      expect(bag.find((row) => row.itemSlug === "gear_major1_weapon_white")).toBeTruthy();
+      expect(bag.find((row) => row.itemSlug === "gear_qi_weapon_white")).toBeTruthy();
       expect(bag.find((row) => row.itemSlug === "enh_stone_low")?.quantity).toBe(5);
     });
   });
@@ -292,7 +292,7 @@ describe("batch ② config overview: newbie + skill slots", () => {
     await withDb(async (db) => {
       const { call, headers, playerId } = await boot(db);
       const before = (await call("GET", "/admin/draft/config-overview")).body;
-      expect(before.skillSlots.rules).toEqual([{ minRealmOrder: 0, slots: 3 }]);
+      expect(before.skillSlots.rules[0]).toEqual({ minRealmOrder: 0, slots: 1 });
       // 炼气一层 1 个、筑基一层 2 个、金丹一层 3 个
       const orders = Object.fromEntries((await db.select().from(contentRealms)).map((row) => [row.slug, row.sortOrder]));
       const rules = [{ minRealmOrder: orders.lianqi_1, slots: 1 }, { minRealmOrder: orders.zhuji_1, slots: 2 }, { minRealmOrder: orders.jindan_1, slots: 3 }];

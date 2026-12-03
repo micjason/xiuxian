@@ -179,6 +179,9 @@ func _on_manifest_received(
 	_headers: PackedStringArray,
 	body: PackedByteArray
 ) -> void:
+	if response_code == 404:
+		_fail("服务器还没有发布安装包。")
+		return
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or body.is_empty():
 		_fail("获取更新信息失败（%d/%d），请检查网络。" % [result, response_code])
 		return

@@ -91,7 +91,7 @@ describe("migration 0045 (第四批：一套首领规则)", () => {
       expect(override("lianqi_3")).toEqual({ statMode: "manual" }); // 章末：手填数值
       expect(override("zhuji_3")).toEqual({ statMode: "manual", repeatGearQualityPct: { white: 0, green: 40, blue: 35, purple: 15, orange: 10 } });
       // 章末首领的手填数值原样
-      expect(once.stages.find((row) => row.slug === "lianqi_3")!.bosses![0]).toMatchObject({ name: "黑风熊王", hp: 1640, attack: 42, statsAuto: false });
+      expect(once.stages.find((row) => row.slug === "lianqi_3")!.bosses![0]).toMatchObject({ name: "黑风熊王", hp: 851, attack: 26, statsAuto: false });
       // 原精英补上重复奖励；章末原样
       expect(once.stages.find((row) => row.slug === "lianqi_2")!.bosses![0]!.repeat).toEqual({ gear: true, extras: [{ itemSlug: "enh_stone_low", chanceBp: 7000, minQty: 1, maxQty: 1 }] });
       expect(once.stages.find((row) => row.slug === "zhuji_3")!.bosses![0]!.repeat?.extras).toHaveLength(2);

@@ -94,6 +94,8 @@ export type ContentSnapshot = {
       statsAuto?: boolean;
       /** 自动属性但本关没有普通怪：算不出来（发布校验报错）。 */
       statsProblem?: string;
+      /** 首领机制。战前提示和失败原因都用这里的句子。 */
+      trial?: { kind: string; hint: string; failTimeout: string; failDefeated: string };
     }[];
     monsters?: StageMonster[];
     monsterDrop?: MonsterDropConfig | null;
@@ -182,6 +184,10 @@ export type ContentSnapshot = {
     requiredRealmOrder?: number;
     prerequisiteSkillSlugs: string[];
     rank?: string | null;
+    description?: string;
+    school?: string | null;
+    comboHint?: string;
+    effects?: { kind: "attack_up" | "defense_down" | "heal" | "shield"; valueBp: number; durationSeconds?: number }[];
     fxType?: string | null;
     fx?: { type?: string; primary?: string; secondary?: string; scale?: number } | null;
     castMode?: string | null;

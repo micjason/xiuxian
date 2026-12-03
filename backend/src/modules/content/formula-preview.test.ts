@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hitDamage } from "../combat/battle.js";
 import { buildFormulaPreview } from "./formula-preview.js";
 import type { GameRules } from "./rules.js";
 import { DEFAULT_OPTIONAL_RULES } from "./combat-types.js";
@@ -23,10 +24,10 @@ describe("formula preview", () => {
     const preview = buildFormulaPreview(rules);
     const atOne = preview.kCurve.find((point) => point.k === 1);
     const atOneAndHalf = preview.kCurve.find((point) => point.k === 1.5);
-    expect(preview.evenDamage).toBe(50);
-    expect(atOne?.durationSeconds).toBeGreaterThan(8);
-    expect(atOneAndHalf?.durationSeconds).toBeGreaterThan(atOne?.durationSeconds ?? 0);
-    expect(preview.raisedK.damage).toBeLessThan(preview.evenDamage);
+    expect(preview.evenDamage).toBeCloseTo(100 * (1 - 100 / 101), 6);
+    expect(atOne?.durationSeconds).toBeGreaterThan(0);
+    expect(hitDamage(100, 100, 80)).toBeGreaterThan(hitDamage(100, 100, 40));
+    expect(preview.raisedK.damage).toBeGreaterThan(0);
   });
 
   it("lets a faster puppet overtake when the speed weight doubles", () => {

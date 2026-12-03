@@ -4,25 +4,30 @@ import { cleanUltTaps, DEFAULT_SKILL_CAST_EVERY_ATTACKS, DEFAULT_SKILL_DAMAGE_MU
 const config = { timeLimitSeconds: 60, defenseConstant: 1 };
 
 describe("hitDamage", () => {
-  it("blocks half the damage when attack equals defense", () => {
-    expect(hitDamage(100, 100, 1)).toBe(50);
+  it("blocks half the damage when defense equals the realm coefficient", () => {
+    expect(hitDamage(100, 100, 100)).toBe(50);
   });
 
-  it("doubles the damage when both sides double", () => {
-    expect(hitDamage(200, 200, 1)).toBe(2 * hitDamage(100, 100, 1));
+  it("scales with attack when defense and the coefficient scale together", () => {
+    expect(hitDamage(200, 200, 200)).toBe(2 * hitDamage(100, 100, 100));
   });
 
   it("deals full attack against zero defense", () => {
-    expect(hitDamage(100, 0, 1)).toBe(100);
+    expect(hitDamage(100, 0, 100)).toBe(100);
   });
 
   it("deals nothing with zero attack", () => {
-    expect(hitDamage(0, 0, 1)).toBe(0);
-    expect(hitDamage(0, 50, 1)).toBe(0);
+    expect(hitDamage(0, 0, 100)).toBe(0);
+    expect(hitDamage(0, 50, 100)).toBe(0);
   });
 
-  it("never drops to a cliff when defense is far above attack", () => {
-    expect(hitDamage(10, 1000, 1)).toBeGreaterThan(0);
+  it("keeps a fraction of the hit when defense is far above the coefficient", () => {
+    expect(hitDamage(100, 1000, 100)).toBeCloseTo(100 * (1 - 1000 / 1100), 6);
+    expect(hitDamage(100, 1000, 100)).toBeLessThan(hitDamage(100, 100, 100));
+  });
+
+  it("does not let a huge attack ignore defense", () => {
+    expect(hitDamage(1000, 100, 100)).toBeCloseTo(500, 6);
   });
 });
 
@@ -192,8 +197,9 @@ describe("simulateBossFight (ultimate with tap timestamps)", () => {
     const fight = simulateBossFight(player, boss, limit, null, [], skills);
     const casts = fight.log.filter((event) => event.kind === "ult");
     expect(casts.length).toBeGreaterThan(0);
-    expect(casts.map((event) => event.name)).toEqual(["裂空斩", "吐纳诀", "裂空斩", "吐纳诀", "裂空斩"]);
+    expect(casts.map((event) => event.name)).toEqual(["裂空斩", "裂空斩", "裂空斩", "裂空斩", "裂空斩"]);
     expect(casts.map((event) => event.t)).toEqual([1, 5, 9, 13, 17]);
+    expect(casts.some((event) => event.skillSlug === "skill_tuna")).toBe(false);
     expect(casts[0]).toMatchObject({
       side: "player",
       skillSlug: "skill_liekong",
@@ -202,7 +208,6 @@ describe("simulateBossFight (ultimate with tap timestamps)", () => {
       castMode: "auto",
       damage: hitDamage(100, 0, 1),
     });
-    expect(casts[1]).toMatchObject({ skillSlug: "skill_tuna", name: "吐纳诀", castMode: "passive", fxType: "heal_circle" });
     expect(fight.ultCasts.map((cast) => [cast.t, cast.manual, cast.skillSlug, cast.name])).toEqual(
       casts.map((event) => [event.t, false, event.skillSlug, event.name]),
     );

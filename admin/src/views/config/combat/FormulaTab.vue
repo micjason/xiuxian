@@ -16,8 +16,8 @@
       
       <ol class="formulas">
         <li>
-          <p class="formula">每下伤害 = 攻击 × 攻击 ÷（攻击 + k × 对方防御）</p>
-          <p>攻击为 0 时伤害是 0。对方防御小于 0 时按 0 算。k 是攻击和防御的换算，k 越大，同样的防御挡掉越多。</p>
+          <p class="formula">每下伤害 = 攻击 ×（1 − 防御 ÷（防御 + 境系数））</p>
+          <p>攻击为 0 时伤害是 0。境系数越大，同样的防御削得越少。系数小到不足这场防御的四分之一时，会抬到这场防御的尺度。</p>
         </li>
         <li>
           <p class="formula">出手间隔 = 基准出手间隔 × 速度基数 ÷（速度基数 + 速度），不会短于最短出手间隔（基准在配置概览，全局一个值）</p>
@@ -32,24 +32,24 @@
           <p>层数按拿到的本数算：1 本是 1，2 本是 1.15，4 本是 1.35，7 本是 1.6。最多同时运转 3 门。</p>
         </li>
         <li>
-          <p class="formula">战力 = 攻击 × 攻击权重 + 防御 × 防御权重 + 气血 × 气血权重 + 速度 × 速度权重，再四舍五入</p>
-          <p>四个权重全游戏共用。标准角色是攻击 100、防御 100、气血 333、速度 20，四个权重按这个人的真实对打贡献反推，目标战力是 1000。</p>
+          <p class="formula">展示战力 = 每秒伤害和有效生命的几何平均，再四舍五入</p>
+          <p>主动技能和怒气算进每秒伤害，被动不算。四个权重只用来拆装备预算，不决定谁打得过谁。推荐战力按同一套模拟器校准：推荐战力大约 20 到 30 秒打完，还剩两到四成血；八成战力打不赢；高两成至少快 3 秒，不会短到 15 秒。</p>
         </li>
       </ol>
       <div class="split">
         <div>
           <h4>好处</h4>
           <ul>
-            <li>攻防一起翻倍，伤害也正好翻倍，不会差一点点就几乎打不动。</li>
-            <li>一件装备的战力是它自己的数字。空身穿上和穿满再穿上，总战力都加上同一截。</li>
+            <li>伤害和攻击成正比。防御用递减的减伤，不会差一点点就几乎打不动。</li>
+            <li>一件装备的预算按四项权重拆开。空身穿上和穿满再穿上，加上的属性一样。</li>
             <li>同一个境界的人学同一门技能，加上的攻击、防御、气血一样。</li>
-            <li>战力是四项相加。属性比例接近标准角色时，战力高过对手 5% 以上会赢，低过 5% 以上会输。</li>
+            <li>展示战力来自模拟器。推荐战力下能赢，八成战力打不赢，高两成打得更快。</li>
           </ul>
         </div>
         <div>
           <h4>缺点</h4>
           <ul>
-            <li>战力把一场打斗压成一次加法。攻击在伤害里是平方，同样的战力加在攻击上更能缩短击杀；加在防御或气血上，击杀时间不变，只是更耐打。</li>
+            <li>同样的展示战力，堆攻击缩短击杀，堆防御和气血主要是更耐打。高 5% 战力不再保证必胜。</li>
             <li>速度越高，出手缩短得越少，还有最短间隔，权重却是一个固定数。</li>
             <li>属性比例离标准角色太远时，战力高不代表打得过。下面三个例子就是这种情况。</li>
             <li>改了 k 或速度基数之后，原来的四个权重就不再代表真实实力，装备上的战力也会一起偏。</li>
@@ -64,12 +64,12 @@
         <h2>伤害</h2>
 
       
-      <p class="formula">每下伤害 = 攻击 × 攻击 ÷（攻击 + k × 对方防御）</p>
+      <p class="formula">每下伤害 = 攻击 ×（1 − 防御 ÷（防御 + 境系数））</p>
       <SchemaForm v-model="form" :schema="rulesSchema" :card="false" :only-groups="['damage']" show-all-errors @active="(f) => (active = f)" />
       <p v-if="preview">
         攻击 100 打防御 100，每下伤害 <strong>{{ round(preview.evenDamage) }}</strong>。两个属性一样的人互打，
-        <strong>{{ preview.fightSeconds }}</strong> 秒结束。k 调到 {{ preview.raisedK.k }} 时，每下伤害变成
-        {{ preview.raisedK.damage }}，用时变成 {{ preview.raisedK.durationSeconds }} 秒。k 越大，防御挡掉的越多，打斗越久。
+        <strong>{{ preview.fightSeconds }}</strong> 秒结束。系数调到 {{ preview.raisedK.k }} 时，每下伤害变成
+        {{ preview.raisedK.damage }}，用时变成 {{ preview.raisedK.durationSeconds }} 秒。系数越大，防御削得越少。
       </p>
       <div v-if="damageChart" class="chart-wrap">
         <p class="chart-title">攻击 100 时，对方防御越高，每下伤害越低</p>
@@ -84,7 +84,7 @@
         <p class="legend"><span class="swatch current"></span>现在的 k <span class="swatch raised"></span>k 调到 1.5 倍</p>
       </div>
       <div v-if="durationChart" class="chart-wrap">
-        <p class="chart-title">同样两个人互打，k 越大用时越长</p>
+        <p class="chart-title">同样两个人互打，境系数变大时用时的变化</p>
         <svg :viewBox="`0 0 ${durationChart.width} ${durationChart.height}`" class="chart">
           <line :x1="durationChart.pad" :y1="durationChart.height - durationChart.pad" :x2="durationChart.width - durationChart.pad" :y2="durationChart.height - durationChart.pad" class="axis" />
           <line :x1="durationChart.pad" :y1="durationChart.pad" :x2="durationChart.pad" :y2="durationChart.height - durationChart.pad" class="axis" />
@@ -127,7 +127,7 @@
         <h2>战力权重</h2>
 
       
-      <p class="formula">战力 = 攻击 × 攻击权重 + 防御 × 防御权重 + 气血 × 气血权重 + 速度 × 速度权重，再四舍五入</p>
+      <p class="formula">展示战力 = 每秒伤害和有效生命的几何平均。下面四个权重只拆装备预算，不决定胜负。</p>
       <SchemaForm v-model="form" :schema="rulesSchema" :card="false" :only-groups="['power']" show-all-errors @active="(f) => (active = f)" />
       <p v-if="preview">
         标准角色攻击 100、防御 100、气血 333、速度 20，战力是 <strong>{{ preview.standardPower }}</strong>。

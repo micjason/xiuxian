@@ -303,10 +303,16 @@ static func skill_view(item: Dictionary, model: BagModel, content: Dictionary, s
 	var bp := int(skill.get("cultivateBonusBp", 0))
 	if bp > 0:
 		bonus.append("修炼速度 +%s%%" % _pct(bp))
-	for key in BagModel.STAT_KEYS:
+	for key in ["attack", "defense", "hp"]:
 		var value := int(skill.get(key, 0))
 		if value > 0:
-			bonus.append("%s +%d" % [str(BagModel.STAT_NAMES[key]), value])
+			bonus.append("%s +%s%%" % [str(BagModel.STAT_NAMES[key]), _pct(value)])
+	var speed := int(skill.get("speed", 0))
+	if speed > 0:
+		bonus.append("速度 +%d" % speed)
+	var desc := str(skill.get("description", ""))
+	if not desc.is_empty():
+		bonus.append(desc)
 	var need_order := int(skill.get("requiredRealmOrder", 0))
 	var realm_ok := current_realm_order(content, state) >= need_order
 	var max_level := skill_max_level(content)

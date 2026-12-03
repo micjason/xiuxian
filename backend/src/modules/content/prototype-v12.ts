@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { contentChapters, contentDropTables, contentGlobals, contentItems, contentRealms, contentSkillCategories, contentSkills, contentStages, type StageBoss } from "../../db/schema.js";
+import { contentChapters, contentDropEntries, contentDropTables, contentGlobals, contentItems, contentRealms, contentSkillCategories, contentSkills, contentStages, type StageBoss } from "../../db/schema.js";
 import type { Db } from "../operations/record.js";
 import { DEFAULT_OPTIONAL_RULES, type QualityWeights } from "./combat-types.js";
 import { STARTING_BREAK_MATERIALS, STARTING_ENHANCE_RULES, STARTING_ESSENCE_ITEM } from "./enhance.js";
@@ -8,9 +8,9 @@ import { ensureSkillBook } from "./ops-content.js";
 import { gearPieceSlug } from "./gear.js";
 import { compactDropOverride } from "./stage-defaults.js";
 import { DEFAULT_TUNING } from "./tuning.js";
-import { DEFAULT_BOSS_RULES } from "./boss-rules.js";
 import { ensureFactoryRealms } from "./realm-seed.js";
-import { REALM_FACTORY, SHIPPED_STAGE_GATES } from "./realm-factory.js";
+import { bossForRating } from "../combat/rating.js";
+import { cumulativeFactoryStats, REALM_FACTORY, SHIPPED_STAGE_GATES } from "./realm-factory.js";
 import { DEFAULT_SKILLS } from "./default-skills.js";
 
 /**
@@ -32,18 +32,19 @@ export const PROTOTYPE_MAJORS = [
   { key: "mahayana", name: "大乘", ultMultBp: 110000, ultCooldown: 9, weights: { white: 5, green: 15, blue: 15, purple: 65 } as QualityWeights },
 ] as const;
 
-/** 每层“到达后累计的面板”（表 1.1）；入库时按层相减变成“到达该境界增加的属性”。仅前 9 层手填；10–24 由 ensureFactoryRealms 补出厂。 */
-export const PROTOTYPE_LAYERS: { slug: string; name: string; major: 0 | 1 | 2; gainPerTick: number; costToNext: number | null; stats: Stats }[] = [
-  { slug: "lianqi_1", name: "炼气一层", major: 0, gainPerTick: 1, costToNext: 60, stats: { hp: 300, attack: 30, defense: 10, speed: 20 } },
-  { slug: "lianqi_2", name: "炼气二层", major: 0, gainPerTick: 1, costToNext: 300, stats: { hp: 360, attack: 36, defense: 12, speed: 20 } },
-  { slug: "lianqi_3", name: "炼气三层", major: 0, gainPerTick: 1, costToNext: 1800, stats: { hp: 430, attack: 43, defense: 14, speed: 20 } },
-  { slug: "zhuji_1", name: "筑基一层", major: 1, gainPerTick: 3, costToNext: 28800, stats: { hp: 780, attack: 78, defense: 26, speed: 30 } },
-  { slug: "zhuji_2", name: "筑基二层", major: 1, gainPerTick: 3, costToNext: 72000, stats: { hp: 940, attack: 94, defense: 31, speed: 30 } },
-  { slug: "zhuji_3", name: "筑基三层", major: 1, gainPerTick: 3, costToNext: 144000, stats: { hp: 1130, attack: 113, defense: 37, speed: 30 } },
-  { slug: "jindan_1", name: "金丹一层", major: 2, gainPerTick: 9, costToNext: 252000, stats: { hp: 2050, attack: 205, defense: 68, speed: 40 } },
-  { slug: "jindan_2", name: "金丹二层", major: 2, gainPerTick: 9, costToNext: 504000, stats: { hp: 2460, attack: 246, defense: 82, speed: 40 } },
-  { slug: "jindan_3", name: "金丹三层", major: 2, gainPerTick: 9, costToNext: null, stats: { hp: 2950, attack: 295, defense: 98, speed: 40 } },
-];
+/** 24 层全部来自同一条境界曲线。入库时按层相减，变成“到达该境界增加的属性”。 */
+export const PROTOTYPE_LAYERS: { slug: string; name: string; major: number; gainPerTick: number; costToNext: number | null; stats: Stats }[] =
+  REALM_FACTORY.map((row, index) => {
+    const stats = cumulativeFactoryStats(index);
+    return {
+      slug: row.slug,
+      name: row.displayName,
+      major: Math.floor(index / 3),
+      gainPerTick: row.gainPerTick,
+      costToNext: index === REALM_FACTORY.length - 1 ? null : row.breakthroughCost,
+      stats: { hp: stats.hp, attack: stats.attack, defense: stats.defense, speed: stats.speed },
+    };
+  });
 
 type Mob = { name: string; hp: number; attack: number; defense: number; interval: number; killXp: number; art: string };
 type Lord = { slug: string; name: string; hp: number; attack: number; defense: number; interval: number; recommendedPower: number; art: string };
@@ -135,6 +136,7 @@ export async function applyPrototypeV12(db: Db): Promise<{ stageSlugs: string[];
   const now = new Date();
   await db.delete(contentStages);
   await db.delete(contentChapters);
+  await db.delete(contentDropEntries);
   await db.delete(contentDropTables);
   await db.delete(contentRealms);
   await db.delete(contentGlobals);
@@ -153,7 +155,7 @@ export async function applyPrototypeV12(db: Db): Promise<{ stageSlugs: string[];
       defenseConstant: 1,
       speedBase: 100,
       recommendedPowerMargin: 1.1,
-      gearSpeedFactor: 0.3,
+      gearSpeedFactor: 1,
       ...DEFAULT_OPTIONAL_RULES,
     },
     enhance: STARTING_ENHANCE_RULES,
@@ -204,6 +206,7 @@ export async function applyPrototypeV12(db: Db): Promise<{ stageSlugs: string[];
       slug: layer.slug,
       displayName: layer.name,
       majorName: major.name,
+      majorKey: REALM_FACTORY[index]?.majorKey ?? null,
       sortOrder: index + 1,
       nextRealmSlug: PROTOTYPE_LAYERS[index + 1]?.slug ?? null,
       tickSeconds: 1,
@@ -285,19 +288,29 @@ export async function applyPrototypeV12(db: Db): Promise<{ stageSlugs: string[];
   }
   for (const [index, stage] of PROTOTYPE_STAGES.entries()) {
     const major = Math.floor(index / 3);
-    const boss: StageBoss = stage.boss
-      ? { ...bosses[stage.boss.slug]!, artKey: `boss_${stage.boss.art}`, rules: { statMode: "manual", ...bosses[stage.boss.slug]!.rules } }
-      : {
-          name: PROTOTYPE_BOSS_NAMES[stage.slug] ?? `首领·${stage.monster.name}`,
-          artKey: `boss_${stage.monster.art}`,
-          attack: Math.round(stage.monster.attack * DEFAULT_BOSS_RULES.statMul.attack),
-          defense: Math.round(stage.monster.defense * DEFAULT_BOSS_RULES.statMul.defense),
-          hp: Math.round(stage.monster.hp * DEFAULT_BOSS_RULES.statMul.hp),
-          interval: stage.monster.interval,
-          drops: [],
-          firstClear: [{ kind: "spiritStones", amount: PROTOTYPE_ELITE_STONES[major]! }, stone("enh_stone_low", 1), { kind: "gear", count: 1 }],
-          repeat: { gear: true, extras: [{ itemSlug: "enh_stone_low", chanceBp: 7000, minQty: 1, maxQty: 1 }] },
-        };
+    const naked = cumulativeFactoryStats(index);
+    const fighter = {
+      attack: naked.attack,
+      defense: naked.defense,
+      hp: naked.hp,
+      interval: Math.max(0.5, (1.5 * 100) / (100 + naked.speed)),
+    };
+    const tuned = bossForRating(fighter);
+    const named = stage.boss ? bosses[stage.boss.slug] : undefined;
+    const boss: StageBoss = {
+      name: named?.name ?? PROTOTYPE_BOSS_NAMES[stage.slug] ?? `首领·${stage.monster.name}`,
+      artKey: `boss_${stage.boss?.art ?? stage.monster.art}`,
+      attack: tuned.boss.attack,
+      defense: tuned.boss.defense,
+      hp: tuned.boss.hp,
+      interval: tuned.boss.interval,
+      drops: named?.drops ?? [],
+      firstClear: named?.firstClear ?? [{ kind: "spiritStones", amount: PROTOTYPE_ELITE_STONES[major]! }, stone("enh_stone_low", 1), { kind: "gear", count: 1 }],
+      repeat: named?.repeat ?? { gear: true, extras: [{ itemSlug: "enh_stone_low", chanceBp: 7000, minQty: 1, maxQty: 1 }] },
+      ...(stage.slug.endsWith("_3") || named?.rules
+        ? { rules: { statMode: "manual" as const, ...(named?.rules ?? {}) } }
+        : { statsCustom: ["attack", "defense", "hp", "interval"] as const }),
+    };
     await db.insert(contentStages).values({
       slug: stage.slug,
       displayName: stage.name,
@@ -305,14 +318,22 @@ export async function applyPrototypeV12(db: Db): Promise<{ stageSlugs: string[];
       sortOrder: index + 1,
       nextStageSlug: PROTOTYPE_STAGES[index + 1]?.slug ?? null,
       requiredRealmOrder: index + 1,
-      recommendedPower: stage.recommendedPower ?? stage.boss?.recommendedPower ?? null,
+      recommendedPower: tuned.playerPower,
       bossName: boss.name,
       bossAttack: boss.attack,
       bossDefense: boss.defense,
       bossHp: boss.hp,
       bossInterval: boss.interval,
       bosses: [boss],
-      monsters: [{ name: stage.monster.name, attack: stage.monster.attack, defense: stage.monster.defense, hp: stage.monster.hp, interval: stage.monster.interval, killCultivation: stage.monster.killXp, artKey: stage.monster.art }],
+      monsters: [{
+        name: stage.monster.name,
+        attack: Math.max(1, Math.round(fighter.attack * 0.45)),
+        defense: Math.max(1, Math.round(fighter.defense * 0.7)),
+        hp: Math.max(1, Math.round(fighter.hp * 0.35)),
+        interval: Math.round(fighter.interval * 1.2 * 100) / 100,
+        killCultivation: stage.monster.killXp,
+        artKey: stage.monster.art,
+      }],
       monsterDrop: compactDropOverride({ chanceBp: 500, qualityWeights: PROTOTYPE_MAJORS[major]!.weights }, DEFAULT_TUNING),
       bossDropTableSlug: "proto_boss",
       idleDropTableSlug: "proto_idle",

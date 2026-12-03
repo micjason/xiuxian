@@ -4,8 +4,15 @@ import type { SkillSlotRule } from "./combat-types.js";
 /** 一个玩家最多能开的技能栏位（防止误填）。 */
 export const SKILL_SLOT_MAX = 6;
 
-/** 没配置时：和以前一样，一开始就 3 个栏位。 */
-export const DEFAULT_SKILL_SLOT_RULES: SkillSlotRule[] = [{ minRealmOrder: 0, slots: 3 }];
+/** 没配置时：开局 1 栏，每大境加 1 栏，到炼虚满 6 栏。 */
+export const DEFAULT_SKILL_SLOT_RULES: SkillSlotRule[] = [
+  { minRealmOrder: 0, slots: 1 },
+  { minRealmOrder: 4, slots: 2 },
+  { minRealmOrder: 7, slots: 3 },
+  { minRealmOrder: 10, slots: 4 },
+  { minRealmOrder: 13, slots: 5 },
+  { minRealmOrder: 16, slots: 6 },
+];
 
 /** 库里存的规则 → 干净的规则（按境界排序；坏数据丢掉）；空 = 默认。 */
 export function skillSlotRulesOf(raw: unknown): SkillSlotRule[] {

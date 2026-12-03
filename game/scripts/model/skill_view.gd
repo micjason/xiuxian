@@ -12,9 +12,15 @@ static func build(state: Dictionary, content: Dictionary) -> Dictionary:
 			learned[str((row as Dictionary).get("skillSlug", ""))] = row
 	var defs: Array[Dictionary] = []
 	for row in content.get("skills", []):
-		if typeof(row) == TYPE_DICTIONARY and float((row as Dictionary).get("cultivateBonusBp", 0)) > 0.0 and bool((row as Dictionary).get("enabled", true)):
+		if typeof(row) == TYPE_DICTIONARY and bool((row as Dictionary).get("enabled", true)):
 			defs.append(row)
-	defs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("cultivateBonusBp", 0)) < float(b.get("cultivateBonusBp", 0)))
+	defs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var left := int((a as Dictionary).get("requiredRealmOrder", 0))
+		var right := int((b as Dictionary).get("requiredRealmOrder", 0))
+		if left == right:
+			return str(a.get("displayName", "")) < str(b.get("displayName", ""))
+		return left < right
+	)
 	var cards: Array[Dictionary] = []
 	var running_slug := ""
 	for def in defs:
@@ -24,14 +30,21 @@ static func build(state: Dictionary, content: Dictionary) -> Dictionary:
 		if running:
 			running_slug = slug
 		var status := "running" if running else ("learned" if not mine.is_empty() else "locked")
+		var bonus_bp := float(def.get("cultivateBonusBp", 0))
+		var role := str(def.get("role", ""))
 		cards.append({
 			"slug": slug,
 			"name": str(def.get("displayName", slug)),
-			"bonus_bp": float(def.get("cultivateBonusBp", 0)),
-			"bonus_text": "修炼加成 +%s%%" % _pct(float(def.get("cultivateBonusBp", 0))),
+			"role": role,
+			"role_name": {"heart": "心法", "attack": "攻法", "body": "体法", "step": "步法"}.get(role, "技能"),
+			"school": str(def.get("school", "")),
+			"bonus_bp": bonus_bp,
+			"bonus_text": ("修炼 +%s%%" % _pct(bonus_bp)) if bonus_bp > 0.0 else str(def.get("description", "战斗中自动施放")),
+			"combo_text": str(def.get("comboHint", def.get("combo_hint", ""))),
 			"status": status,
-			"status_text": {"running": "修炼中", "learned": "已习得", "locked": "未获得"}[status],
+			"status_text": {"running": "运转中", "learned": "已习得", "locked": "未获得"}[status],
 			"level": int(mine.get("level", 0)),
+			"mastery_text": ["入门", "小成", "大成"][clampi(int(mine.get("mastery", 0)), 0, 2)] if not mine.is_empty() else "",
 			"fx_type": str(def.get("fxType", def.get("fx_type", ""))),
 			"icon_key": SkillFxFallback.icon_key(str(def.get("fxType", def.get("fx_type", "")))),
 		})
@@ -63,8 +76,23 @@ static func build(state: Dictionary, content: Dictionary) -> Dictionary:
 	for card in cards:
 		if bool(card.selected):
 			selected = card
+	var school_counts := {}
+	var school_hint := {}
+	for card in cards:
+		if str(card.status) != "running":
+			continue
+		var school := str(card.get("school", ""))
+		if school.is_empty():
+			continue
+		school_counts[school] = int(school_counts.get(school, 0)) + 1
+		school_hint[school] = str(card.get("combo_text", ""))
+	var combo_lines: Array[String] = []
+	for school in school_counts.keys():
+		if int(school_counts[school]) >= 2 and not str(school_hint.get(school, "")).is_empty():
+			combo_lines.append(str(school_hint[school]))
 	return {
 		"cards": cards,
+		"active_combo_text": "\n".join(combo_lines),
 		"selected": selected,
 		"comparison": comparison,
 		"learned_count": learned_count,

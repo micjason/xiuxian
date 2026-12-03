@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://1c85b67cde75b"
-path="res://.godot/imported/skill_thunder.png-8bf447be5767d84dea41b8a0f4ad3476.ctex"
+uid="uid://e3wis3owv3jj"
+path="res://.godot/imported/skill_thunder.png-27aa9b7bf05e11cfc897b4524149fc6e.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/skill_thunder.png"
-dest_files=["res://.godot/imported/skill_thunder.png-8bf447be5767d84dea41b8a0f4ad3476.ctex"]
+dest_files=["res://.godot/imported/skill_thunder.png-27aa9b7bf05e11cfc897b4524149fc6e.ctex"]
 
 [params]
 

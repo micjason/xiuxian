@@ -240,7 +240,9 @@ defineExpose({ touchAll: () => props.schema.fields.forEach((field) => touched.ad
 }
 .label {
   padding-top: 6px;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
   color: var(--xx-text-regular);
   font-size: var(--xx-fs-sm);
   text-align: right;

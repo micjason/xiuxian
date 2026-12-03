@@ -47,12 +47,12 @@ describe("player power source", () => {
       );
       const played = combatStats(world, "2", [sword.id], []);
       expect(explained.power).toBe(played.power);
-      expect(explained.power).toBe(51);
+      expect(explained.power).toBe(60);
       expect(explained.lines.filter((line) => line.counted).map((line) => line.name)).toEqual(["凡人", "练气", "木剑"]);
       expect(explained.lines.find((line) => line.name.startsWith("灵芝"))).toMatchObject({ counted: false, note: "在背包，不算战力" });
       expect(explained.lines.find((line) => line.name.startsWith("吐纳"))).toMatchObject({ counted: false, note: "没有运转，不算战力" });
       expect(explained.lines.some((line) => line.name === "筑基")).toBe(false);
-      expect(explained.steps.at(-1)).toBe("45 + 0 + 6 + 0 = 51，四舍五入后战力 51");
+      expect(explained.steps.at(-1)).toBe("战力 = 每秒伤害和有效生命的几何平均，取整后 60");
     });
   });
 });

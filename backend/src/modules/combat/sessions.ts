@@ -14,6 +14,7 @@ import type { ContentSnapshot } from "../content/validate.js";
 import { challengeStage, withIdempotency } from "../loop/actions.js";
 import { battleFog } from "../fog/actions.js";
 import { runtimeConfigOf } from "./runtime-config.js";
+import { loadCurrentWorld } from "../content/snapshot.js";
 import { finishDecision, type FinishMode } from "./session-policy.js";
 import type { BattleResult } from "./battle.js";
 
@@ -60,7 +61,7 @@ export async function startCombat(tx: Tx, world: World, playerId: string, target
     playback = prepared.playback;
   }
   const wonBefore = await wonTarget(tx, playerId, target);
-  const j: Journal = { id: randomUUID(), target, world, battle, playback, startedAt: now.toISOString(), canSkip: runtimeConfigOf(world.globals.tuning?.battle).skipAfterWin && (Boolean(playback.canSkip) || wonBefore), result: null, acknowledged: false };
+  const j: Journal = { id: randomUUID(), target, world: null, battle, playback, startedAt: now.toISOString(), canSkip: runtimeConfigOf(world.globals.tuning?.battle).skipAfterWin && (Boolean(playback.canSkip) || wonBefore), result: null, acknowledged: false };
   await tx.insert(idempotencyKeys).values({ playerId, key: keyOf(j.id), endpoint, response: j, createdAt: now });
   return publicSession(j);
 }
@@ -70,8 +71,8 @@ export async function finishCombat(tx: Tx, playerId: string, id: string, mode: F
   if (!row) throw new AppError("NOT_FOUND");
   const j = row.response as Journal;
   if (!j.result) {
-    const world = j.world;
-    if (!world) throw new AppError("INVALID_INPUT", "战斗快照缺失");
+    const world = await loadCurrentWorld(tx);
+    if (!world) throw new AppError("INVALID_INPUT", "战斗内容还没准备好");
     const battle = finishDecision(j.battle, mode, j.canSkip, (now.getTime() - Date.parse(j.startedAt)) / 1000, Math.max(...runtimeConfigOf(world.globals.tuning?.battle).speeds));
     if (j.target.source === "stage") {
       j.result = await challengeStage(tx, world, playerId, j.target.stageSlug, now, randomInt, { resolvedBattle: battle, resume: true });
@@ -80,15 +81,14 @@ export async function finishCombat(tx: Tx, playerId: string, id: string, mode: F
       j.result = { ...resolved, battle, drops: resolved.gained };
     }
     j.battle = battle;
-    j.world = null; // the committed result no longer needs a full content snapshot
     await save(tx, playerId, j);
   }
   return publicSession(j);
 }
-export async function recoverCombat(tx: Tx, playerId: string, now: Date, randomInt: (min: number, max: number) => number) {
+export async function recoverCombat(tx: Tx, playerId: string, _now: Date, _randomInt: (min: number, max: number) => number) {
   await lockPlayer(tx, playerId);
   const pending = await pendingJournal(tx, playerId);
-  return pending ? finishCombat(tx, playerId, pending.id, "recover", now, randomInt) : null;
+  return pending ? publicSession(pending) : null;
 }
 const startSchema = z.discriminatedUnion("source", [z.object({ source: z.literal("stage"), stageSlug: z.string().min(1).max(128) }), z.object({ source: z.literal("fog"), mapId: z.string().min(1).max(128), objectId: z.string().min(1).max(128) })]);
 export async function registerCombatSessionRoutes(app: FastifyInstance, deps: { db: Db; now: () => Date; randomInt: (min: number, max: number) => number }) {

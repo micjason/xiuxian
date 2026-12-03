@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0a9de54e51d1e"
-path="res://.godot/imported/skill_heal.png-f1df6647cc442323f9e42a08fbcf747e.ctex"
+uid="uid://41c72x8rlnv2"
+path="res://.godot/imported/skill_heal.png-751dc175391b5d72829e71840ef10cbc.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/skill_heal.png"
-dest_files=["res://.godot/imported/skill_heal.png-f1df6647cc442323f9e42a08fbcf747e.ctex"]
+dest_files=["res://.godot/imported/skill_heal.png-751dc175391b5d72829e71840ef10cbc.ctex"]
 
 [params]
 

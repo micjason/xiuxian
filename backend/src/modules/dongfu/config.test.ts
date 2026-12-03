@@ -8,8 +8,8 @@ describe("dongfuConfigFromInput", () => {
     expect(parsed.alchemyQueueLength).toBe(2);
     expect(parsed.arrayDaily.enabled).toBe(true);
     expect(parsed.arrayDaily.puzzles.map((p) => p.puzzleId)).toEqual(["vein_01", "vein_02", "vein_03"]);
-    expect(parsed.seeds).toHaveLength(2);
-    expect(parsed.recipes).toHaveLength(13);
+    expect(parsed.seeds).toHaveLength(3);
+    expect(parsed.recipes).toHaveLength(14);
     expect(parsed.servantAssignLingshi).toBe(0);
     expect(parsed.recipes.filter((r) => r.discoverMode === "hidden")).toHaveLength(10);
     expect(dongfuReferencedItemSlugs(parsed)).toEqual(
@@ -48,8 +48,9 @@ describe("dongfuConfigFromInput", () => {
     expect(parsed.startingSeeds).toEqual([
       { itemSlug: "seed_lingcao", quantity: 120 },
       { itemSlug: "seed_qingxin", quantity: 60 },
+      { itemSlug: "seed_ninglu", quantity: 4 },
     ]);
-    expect(parsed.seedOffers).toHaveLength(2);
+    expect(parsed.seedOffers).toHaveLength(3);
     expect(parsed.gardenReducePercent).toBe(5);
     expect(parsed.minDurationPercent).toBe(20);
     expect(parsed.woodItemSlug).toBe("wood_lingmu");

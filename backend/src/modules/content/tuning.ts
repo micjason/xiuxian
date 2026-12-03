@@ -65,11 +65,13 @@ export type Tuning = {
   bossRules: BossRules;
   /** 洞府种子掉落全局默认（配置概览「种子掉落」）；单关 content_stages.seed_drops 可覆盖。 */
   seedDrops: SeedDropEntry[];
+  /** 已发布的战斗演员。配置概览保存时原样带上，避免被数值保存清掉。 */
+  actors?: Record<string, unknown>;
 };
 
 export const DEFAULT_TUNING: Tuning = {
   battle: runtimeConfigOf(null),
-  gearBudgetRatio: 0.55,
+  gearBudgetRatio: 0.25,
   slotShares: { weapon: 0.25, clothes: 0.2, helmet: 0.13, gloves: 0.12, shoes: 0.15, accessory: 0.15 },
   slotStats: {
     weapon: ["attack"],
@@ -182,7 +184,14 @@ export function tuningFromInput(raw: Raw): Tuning {
     bossOrangeChanceBp: num(pick(raw, "bossOrangeChanceBp", DEFAULT_TUNING.bossOrangeChanceBp), "首领橙装概率", 0, 10000, true),
     bossRules: bossRulesFromInput(pick(raw, "bossRules", DEFAULT_TUNING.bossRules), DEFAULT_BOSS_RULES),
     seedDrops: seedDropsFromInput(pick(raw, "seedDrops", DEFAULT_TUNING.seedDrops), { label: "种子掉落" }),
+    ...(actorsOf(raw) ? { actors: actorsOf(raw) } : {}),
   };
+}
+
+function actorsOf(raw: Raw): Record<string, unknown> | undefined {
+  const value = raw?.actors;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
 }
 
 /** 宽松读取（运行时用）：库里存坏了也不让游戏停，坏的项回退默认。 */
@@ -201,6 +210,8 @@ export function tuningOf(raw: Raw): Tuning {
     // 首领规则按列、按项回退（一项存坏不影响另一列）
     out.bossRules = bossRulesOf(raw?.bossRules);
     out.seedDrops = seedDropsOf(raw?.seedDrops);
+    const actors = actorsOf(raw);
+    if (actors) out.actors = actors;
     return out as Tuning;
   }
 }

@@ -55,7 +55,7 @@ describe("settleOfflineIdleDrops", () => {
       await db.insert(contentDropTables).values({ slug: "test_idle", displayName: "测挂机" }).onConflictDoNothing();
       await db.delete(contentDropEntries).where(eq(contentDropEntries.dropTableSlug, "test_idle"));
       await db.insert(contentDropEntries).values([
-        { dropTableSlug: "test_idle", itemSlug: "gear_major1_weapon_white", chanceBp: 10000, minQty: 1, maxQty: 1 },
+        { dropTableSlug: "test_idle", itemSlug: "gear_qi_weapon_white", chanceBp: 10000, minQty: 1, maxQty: 1 },
         { dropTableSlug: "test_idle", itemSlug: "mat_idle_stone", chanceBp: 10000, minQty: 2, maxQty: 2 },
       ]);
       await db.update(contentStages).set({ idleDropTableSlug: "test_idle" }).where(eq(contentStages.slug, "lianqi_1"));
@@ -84,10 +84,10 @@ describe("settleOfflineIdleDrops", () => {
       });
       expect(result.kills).toBe(2);
       expect(result.progress).toBeCloseTo(0, 5);
-      expect(result.drops.filter((row) => row.idle && row.itemSlug === "gear_major1_weapon_white")).toHaveLength(2);
+      expect(result.drops.filter((row) => row.idle && row.itemSlug === "gear_qi_weapon_white")).toHaveLength(2);
       expect(result.drops.filter((row) => row.idle && row.itemSlug === "mat_idle_stone")).toHaveLength(2);
       const bag = await db.select().from(playerItems).where(eq(playerItems.playerId, player!.id));
-      expect(bag.filter((row) => row.itemSlug === "gear_major1_weapon_white")).toHaveLength(2);
+      expect(bag.filter((row) => row.itemSlug === "gear_qi_weapon_white")).toHaveLength(2);
       expect(bag.find((row) => row.itemSlug === "mat_idle_stone")?.quantity).toBe(4);
     });
   });
@@ -157,7 +157,7 @@ describe("settleOfflineIdleDrops", () => {
       await db.insert(contentDropTables).values({ slug: "test_idle3", displayName: "测" }).onConflictDoNothing();
       await db.delete(contentDropEntries).where(eq(contentDropEntries.dropTableSlug, "test_idle3"));
       await db.insert(contentDropEntries).values([
-        { dropTableSlug: "test_idle3", itemSlug: "gear_major1_weapon_white", chanceBp: 10000, minQty: 1, maxQty: 1 },
+        { dropTableSlug: "test_idle3", itemSlug: "gear_qi_weapon_white", chanceBp: 10000, minQty: 1, maxQty: 1 },
         { dropTableSlug: "test_idle3", itemSlug: "mat_idle_herb", chanceBp: 10000, minQty: 1, maxQty: 1 },
       ]);
       await db.update(contentStages).set({ idleDropTableSlug: "test_idle3" }).where(eq(contentStages.slug, "lianqi_1"));
@@ -177,7 +177,7 @@ describe("settleOfflineIdleDrops", () => {
       // 占满唯一格子
       await db.insert(playerItems).values({
         playerId: player!.id,
-        itemSlug: "gear_major1_helmet_white",
+        itemSlug: "gear_qi_helmet_white",
         isStack: false,
         quantity: 1,
         source: "test",
@@ -200,10 +200,10 @@ describe("settleOfflineIdleDrops", () => {
       });
       expect(result.kills).toBe(1);
       expect(result.bagFull).toBe(true);
-      expect(result.drops.some((row) => row.itemSlug === "gear_major1_weapon_white" && row.dropped)).toBe(true);
+      expect(result.drops.some((row) => row.itemSlug === "gear_qi_weapon_white" && row.dropped)).toBe(true);
       expect(result.drops.some((row) => row.itemSlug === "mat_idle_herb" && !row.dropped)).toBe(true);
       const bag = await db.select().from(playerItems).where(eq(playerItems.playerId, player!.id));
-      expect(bag.some((row) => row.itemSlug === "gear_major1_weapon_white")).toBe(false);
+      expect(bag.some((row) => row.itemSlug === "gear_qi_weapon_white")).toBe(false);
       expect(bag.find((row) => row.itemSlug === "mat_idle_herb")?.quantity).toBe(1);
     });
   });

@@ -12,7 +12,11 @@ import {
   players,
 } from "../../db/schema.js";
 import { simulateBattle, toCombatSkills, type BattleResult, type UltConfig } from "../combat/battle.js";
-import { computePower, ratePower, resolveBreakthrough, skillLayerFactor, sumReachedRealmStats } from "../combat/stats.js";
+import { applySchoolResonance, YANGXIN_RESONANCE_BP } from "../combat/skill-resonance.js";
+import { applyMastery } from "../combat/mastery.js";
+import { bossTrialConfig } from "../combat/boss-trial.js";
+import { combatScores, DEFAULT_RAGE } from "../combat/rating.js";
+import { breakthroughRate, computePower, resolveBreakthrough, skillLayerFactor, sumReachedRealmStats } from "../combat/stats.js";
 import { ensureSkillBook } from "../content/ops-content.js";
 import { loadCurrentWorld } from "../content/snapshot.js";
 import { rollDropTable } from "../content/roll-drops.js";
@@ -24,7 +28,9 @@ import { AppError } from "../../shared/errors.js";
 import type { Db } from "../operations/record.js";
 import { readGameRules } from "../content/rules.js";
 import { bagUsedSlots, decomposeRows, grantItem, stackCount, takeStack } from "./bag.js";
+import { mailBadge } from "../mail/service.js";
 import { DEFAULT_AUTO_DECOMPOSE_QUALITIES, normalizeAutoDecomposeQualities } from "./auto-decompose.js";
+import { applyGuide, normalizeGuide } from "./guide.js";
 import { migratePlayerEnhanceExp } from "./essence-migration.js";
 import { applySetBonus, setBonusOf } from "../content/set-bonus.js";
 import { maxSkillSlots, nextSkillSlotRule, openSkillSlots } from "../content/skill-slots.js";
@@ -111,24 +117,24 @@ export function countedSkills<T extends { skillSlug: string; runningSlot: string
     .slice(0, openSkillSlotsFor(world, realmSlug));
 }
 
-function statsOf(world: World, realmSlug: string, items: { itemSlug: string; equippedSlot: string | null; enhanceLevel: number }[], skills: { skillSlug: string; runningSlot: string | null; level: number }[]) {
+function statsOf(world: World, realmSlug: string, items: { itemSlug: string; equippedSlot: string | null; enhanceLevel: number }[], skills: { skillSlug: string; runningSlot: string | null; level: number; mastery?: number }[]) {
   return combatStats(
     world,
     realmSlug,
     items.filter((item) => item.equippedSlot).map((item) => ({ slug: item.itemSlug, enhanceLevel: item.enhanceLevel })),
-    countedSkills(world, realmSlug, skills).map((skill) => ({ slug: skill.skillSlug, level: skill.level })),
+    countedSkills(world, realmSlug, skills).map((skill) => ({ slug: skill.skillSlug, level: skill.level, mastery: skill.mastery ?? 0 })),
   );
 }
 
-function skillLayers(skillSlugs: (string | { slug: string; level: number })[]) {
+function skillLayers(skillSlugs: (string | { slug: string; level: number; mastery?: number })[]) {
   return skillSlugs.map((entry) => {
     if (typeof entry === "string") {
-      return { slug: entry, level: 1 };
+      return { slug: entry, level: 1, mastery: 0 };
     }
     if (!Number.isInteger(entry.level) || entry.level < 1) {
       throw new AppError("INVALID_INPUT", "技能层数不正确");
     }
-    return entry;
+    return { slug: entry.slug, level: entry.level, mastery: entry.mastery ?? 0 };
   });
 }
 
@@ -189,13 +195,25 @@ export function combatStats(world: ContentSnapshot, realmSlug: string, itemSlugs
   let attackPercent = 0;
   let defensePercent = 0;
   let hpPercent = 0;
+  let skillSpeed = 0;
+  const schools = new Map<string, number>();
   for (const entry of skillLayers(skillSlugs)) {
     const definition = world.skills.find((row) => row.slug === entry.slug);
     const factor = skillLayerFactor(entry.level, world.globals.tuning);
     attackPercent += ((definition?.attack ?? 0) / 10000) * factor;
     defensePercent += ((definition?.defense ?? 0) / 10000) * factor;
     hpPercent += ((definition?.hp ?? 0) / 10000) * factor;
+    skillSpeed += (definition?.speed ?? 0) * factor;
     bonusBp += (definition?.cultivateBonusBp ?? 0) * factor;
+    if ((definition?.cultivateBonusBp ?? 0) > 0 && entry.mastery > 0) {
+      bonusBp += Math.round((definition?.cultivateBonusBp ?? 0) * (entry.mastery >= 2 ? 0.5 : 0.25) * factor);
+    }
+    if (definition?.school) {
+      schools.set(definition.school, (schools.get(definition.school) ?? 0) + 1);
+    }
+  }
+  if ((schools.get("yangxin") ?? 0) >= 2) {
+    bonusBp += YANGXIN_RESONANCE_BP;
   }
   // 套装加成（批次②）：按角色总属性（境界 + 技能 + 装备）算百分比，再加固定值。
   const setBonus = setBonusOf(world, itemSlugs.map((entry) => (typeof entry === "string" ? entry : entry.slug)));
@@ -204,7 +222,7 @@ export function combatStats(world: ContentSnapshot, realmSlug: string, itemSlugs
       attack: reached.attack * (1 + attackPercent) + gearAttack,
       defense: reached.defense * (1 + defensePercent) + gearDefense,
       hp: reached.hp * (1 + hpPercent) + gearHp,
-      speed: reached.speed + gearSpeed,
+      speed: reached.speed + gearSpeed + skillSpeed,
     },
     setBonus,
   );
@@ -218,6 +236,7 @@ export function combatStats(world: ContentSnapshot, realmSlug: string, itemSlugs
     minInterval: rules.minInterval,
     speedBase: rules.speedBase,
     weights: rules.powerWeights,
+    realmDefense: Math.max(reached.defense, 1),
   });
   return { attack, defense, hp, speed, interval: combat.interval, power: combat.power, bonusBp, sets: setBonus.sets };
 }
@@ -376,12 +395,11 @@ export function explainPlayerPower(
   if (!weights) {
     return { ...empty, ...totals, lines, power: null, error };
   }
-  const attackPart = totals.attack * weights.attack;
-  const defensePart = totals.defense * weights.defense;
-  const hpPart = totals.hp * weights.hp;
-  const speedPart = totals.speed * weights.speed;
-  const raw = attackPart + defensePart + hpPart + speedPart;
-  const power = ratePower(totals, weights);
+  const rules = readGameRules(world);
+  const interval = Math.max(rules.minInterval, (rules.baseInterval * rules.speedBase) / (rules.speedBase + Math.max(totals.speed, 0)));
+  const realmDefense = lines.filter((line) => line.group === "境界" && line.counted).reduce((sum, line) => sum + line.defense, 0);
+  const scores = combatScores({ attack: totals.attack, defense: totals.defense, hp: totals.hp, interval, realmDefense: Math.max(realmDefense, 1), rage: DEFAULT_RAGE });
+  const power = scores.power;
   return {
     power,
     error: null,
@@ -389,12 +407,49 @@ export function explainPlayerPower(
     weights,
     lines,
     steps: [
-      `攻击 ${showNumber(totals.attack)} × 权重 ${showNumber(weights.attack)} = ${showNumber(attackPart)}`,
-      `防御 ${showNumber(totals.defense)} × 权重 ${showNumber(weights.defense)} = ${showNumber(defensePart)}`,
-      `气血 ${showNumber(totals.hp)} × 权重 ${showNumber(weights.hp)} = ${showNumber(hpPart)}`,
-      `速度 ${showNumber(totals.speed)} × 权重 ${showNumber(weights.speed)} = ${showNumber(speedPart)}`,
-      `${showNumber(attackPart)} + ${showNumber(defensePart)} + ${showNumber(hpPart)} + ${showNumber(speedPart)} = ${showNumber(raw)}，四舍五入后战力 ${power}`,
+      `每秒伤害 ${showNumber(scores.dps)}（普攻、怒气和主动功法）`,
+      `有效生命 ${showNumber(scores.ehp)}（气血按同境防御折算）`,
+      `战力 = 每秒伤害和有效生命的几何平均，取整后 ${power}`,
     ],
+  };
+}
+
+function breakthroughChance(world: World, realm: { sortOrder?: number | null; requiredStageSlug: string | null }, power: number, failStreak: number): number {
+  const order = realm.sortOrder ?? 1;
+  if (order <= 3) return 10000;
+  const gate = realm.requiredStageSlug ? world.stages.find((row) => row.slug === realm.requiredStageSlug) : undefined;
+  let recommended = power;
+  if (gate) {
+    try {
+      recommended = stageRecommendedPower(world, gate);
+    } catch {
+      recommended = power;
+    }
+  }
+  return breakthroughRate({
+    power,
+    recommendedPower: Math.max(1, recommended),
+    baseRateBp: 7000,
+    powerFactorBp: 3000,
+    minRateBp: 3000,
+    maxRateBp: 10000,
+    failStreak,
+    pityStepBp: 1000,
+  });
+}
+
+export function battleSkillsOf(world: World, realmSlug: string, skills: { skillSlug: string; runningSlot: string | null; mastery?: number }[]) {
+  const runtime = runtimeConfigOf(world.globals.tuning?.battle);
+  const masteryOf = new Map(skills.map((skill) => [skill.skillSlug, skill.mastery ?? 0]));
+  const configured = configuredSkills(toCombatSkills(skills, world.skills, openSkillSlotsFor(world, realmSlug)), runtime);
+  return applySchoolResonance(configured.map((skill) => applyMastery(skill, masteryOf.get(skill.slug) ?? 0)));
+}
+
+function runningBattle(world: World, realmSlug: string, skills: { skillSlug: string; runningSlot: string | null }[]) {
+  const runtime = runtimeConfigOf(world.globals.tuning?.battle);
+  return {
+    rage: runtime.rage,
+    skills: battleSkillsOf(world, realmSlug, skills),
   };
 }
 
@@ -450,12 +505,14 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
       consumedSeconds,
       capacity: rules.bagCapacity + state.bagBonus,
       now,
+      battle: runningBattle(world, state.realmSlug, pieces.skills),
     });
   } else if (online && stage) {
     waves = { ...EMPTY_WAVES, online, stageSlug: stage.slug, monsterName: stage.monsters?.[0]?.name ?? null, progress: state.waveProgress, deathsInRow: state.waveDeathsInRow };
   } else if (!online && stage && settled.countedSeconds > 0) {
     // 离线：等效击杀 = countedSeconds / waveCycle（余数携带），掷 idleDropTableSlug；种子仍按估算击杀发。
     // 不额外 ×0.5（离线上限已管时长）。满包装备跳过并 notice。
+    const battle = runningBattle(world, state.realmSlug, pieces.skills);
     const idle = await settleOfflineIdleDrops(tx, world, playerId, {
       rules,
       stage,
@@ -464,6 +521,7 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
       remainderSeconds: state.waveProgress,
       capacity: rules.bagCapacity + state.bagBonus,
       now,
+      battle,
     });
     const seedDrops = await settleOfflineSeedDrops(tx, world, playerId, {
       rules,
@@ -472,6 +530,7 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
       countedSeconds: settled.countedSeconds,
       capacity: rules.bagCapacity + state.bagBonus,
       now,
+      battle,
     });
     waves = {
       ...EMPTY_WAVES,
@@ -545,7 +604,7 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
     if (online) {
       idleWaves = waves.wavesCompleted;
     } else if (stage.monsters?.[0]) {
-      idleWaves = wavesCompletedIn(0, consumedSeconds, cycleFor(rules, stats, stage.monsters[0]));
+      idleWaves = wavesCompletedIn(0, consumedSeconds, cycleFor(rules, stats, stage.monsters[0], runningBattle(world, state.realmSlug, pieces.skills)));
     }
   }
   let idleBoss: IdleBossResult | null = null;
@@ -602,11 +661,12 @@ function gateOf(world: World, realm: { requiredStageSlug: string | null }, progr
 async function stateDto(tx: Tx, world: World, playerId: string, settled: Awaited<ReturnType<typeof settleLocked>>) {
   const realm = realmOf(world, settled.state.realmSlug);
   const next = realm.nextRealmSlug ? world.realms.find((row) => row.slug === realm.nextRealmSlug) : undefined;
-  const rateBp = next ? 10000 : 0;
+  const rateBp = next ? breakthroughChance(world, realm, settled.stats.power, settled.state.breakthroughFailStreak) : 0;
   const dongfu = world.globals.dongfu ? await readDongfuState(tx, world, playerId, settled.now) : null;
   return {
     playerId,
     contentVersion: world.version,
+    guide: normalizeGuide(settled.state.guide),
     cultivation: settled.state.cultivation,
     spiritStones: settled.state.spiritStones,
     realmSlug: settled.state.realmSlug,
@@ -666,6 +726,7 @@ async function stateDto(tx: Tx, world: World, playerId: string, settled: Awaited
     activeBuffs: activeBuffsDto(settled.activeBuffs ?? [], settled.now),
     /** 按身上装备品质换整张战斗立绘 / 打坐 / 头像。没穿装备是 null，客户端用现默认图。 */
     appearance: appearanceOf(world.items, settled.pieces.items),
+    mail: await mailBadge(tx, playerId, settled.now),
     lastSettle: {
       online: settled.waves.online,
       seconds: Math.floor(settled.gapSeconds),
@@ -775,7 +836,7 @@ function bossDailyTotalDto(world: World, settled: Awaited<ReturnType<typeof sett
 function waveDto(world: World, settled: Awaited<ReturnType<typeof settleLocked>>) {
   const rules = readGameRules(world);
   const monster = settled.stage?.monsters?.[0];
-  const cycle = monster ? cycleFor(rules, settled.stats, monster) : null;
+  const cycle = monster ? cycleFor(rules, settled.stats, monster, runningBattle(world, settled.state.realmSlug, settled.pieces.skills)) : null;
   return {
     available: Boolean(settled.stage && monster),
     stageSlug: settled.stage?.slug ?? null,
@@ -921,13 +982,13 @@ export async function advanceRealm(tx: Tx, world: World, playerId: string, now: 
   if (settled.state.cultivation < realm.breakthroughCost) {
     throw new AppError("NOT_ENOUGH_CULTIVATION");
   }
-  const rateBp = 10000;
-  const roll = 0;
+  const rateBp = breakthroughChance(world, realm, settled.stats.power, settled.state.breakthroughFailStreak);
+  const roll = (realm.sortOrder ?? 1) <= 3 ? 0 : randomInt(0, 9999);
   const result = resolveBreakthrough({
     cultivation: settled.state.cultivation,
     cost: realm.breakthroughCost,
     rateBp,
-    failLossBp: 0,
+    failLossBp: (realm.sortOrder ?? 1) <= 3 ? 0 : 2000,
     failStreak: settled.state.breakthroughFailStreak,
     roll,
   });
@@ -1037,11 +1098,12 @@ async function fightStageBoss(tx: Tx, world: World, playerId: string, settled: F
   const fighter = { attack: settled.stats.attack, defense: settled.stats.defense, hp: settled.stats.hp, interval: settled.stats.interval };
   const monsterSide = { attack: bossAttack, defense: bossDefense, hp: bossHp, interval: bossInterval };
   const runtime = runtimeConfigOf(world.globals.tuning?.battle);
-  const skills = configuredSkills(toCombatSkills(settled.pieces.skills, world.skills, openSkillSlotsFor(world, settled.state.realmSlug)), runtime);
+  const skills = battleSkillsOf(world, settled.state.realmSlug, settled.pieces.skills);
   const playerSide = { ...fighter, ...combatTraits(skills, runtime) };
   // Compatibility field for older clients; automatic rage casts live in log,
   // not in the retired manual-ult command/result channel.
-  const battle = { ...(fight.resolvedBattle ?? simulateBattle(playerSide, monsterSide, { ...battleConfigOf(world), rage: runtime.rage }, skills)), ultCasts: [] };
+  const trial = bossTrialConfig(boss && "trial" in boss ? boss.trial : null);
+  const battle = { ...(fight.resolvedBattle ?? simulateBattle(playerSide, monsterSide, { ...battleConfigOf(world), rage: runtime.rage, ...(trial ? { trial } : {}) }, skills)), ultCasts: [] };
   const playback = { player: playerSide, monster: { ...monsterSide, name: boss?.name ?? stage.bossName, artKey: boss?.artKey }, timeLimitSeconds: battleConfigOf(world).timeLimitSeconds, canSkip: runtime.skipAfterWin && Boolean(progress.firstClearedAt), rageMax: runtime.rage.max, speeds: runtime.speeds };
   if (fight.preview) return { battle, playback, drops: [] as { itemSlug: string; quantity: number; decomposed?: boolean; enhanceExp?: number; dropped?: boolean; freed?: { itemSlug: string; enhanceExp: number }[] }[], bagFull: false, reward: null };
   const drops: { itemSlug: string; quantity: number; decomposed?: boolean; enhanceExp?: number; dropped?: boolean; freed?: { itemSlug: string; enhanceExp: number }[] }[] = [];
@@ -1405,7 +1467,8 @@ export async function useItem(tx: Tx, world: World, playerId: string, itemId: st
     if (!effect || typeof effect !== "object") {
       throw new AppError("INVALID_INPUT", "这颗丹药没有配置效果");
     }
-    const used = await applyPillUse(tx, playerId, item, effect, now);
+    const realm = realmOf(world, settled.state.realmSlug);
+    const used = await applyPillUse(tx, playerId, item, effect, now, realm.breakthroughCost);
     const after = await settleLocked(tx, playerId, world, now);
     return { state: await stateDto(tx, world, playerId, after), used };
   }
@@ -1545,6 +1608,21 @@ export async function breakthroughItem(_tx: Tx, _world: World, _playerId: string
  * - qualities：玩家勾选的品质列表（空数组 = 全不勾）。
  * - enabled：老客户端布尔开关；true → 默认白绿蓝，false → 全不勾。
  */
+/** 记下首局引导的当前步。只改 guide，不改修为、物品或战斗。 */
+export async function setGuide(
+  tx: Tx,
+  world: World,
+  playerId: string,
+  input: { op?: unknown; step?: unknown },
+  now: Date,
+) {
+  const settled = await settleLocked(tx, playerId, world, now);
+  const next = applyGuide(normalizeGuide(settled.state.guide), typeof input.op === "string" ? input.op : "", typeof input.step === "string" ? input.step : undefined);
+  await tx.update(playerStates).set({ guide: next }).where(eq(playerStates.playerId, playerId));
+  const after = await settleLocked(tx, playerId, world, now);
+  return { state: await stateDto(tx, world, playerId, after) };
+}
+
 export async function setAutoDecompose(
   tx: Tx,
   world: World,

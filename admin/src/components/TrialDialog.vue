@@ -22,6 +22,10 @@
         <p v-if="result.bossHits == null">首领攻击是 0，打不动这个人偶</p>
         <p v-else>首领每下打掉 {{ round(result.bossHit ?? 0) }}，要打 {{ result.bossHits }} 下，约 {{ round(result.bossKillSeconds ?? 0) }} 秒打死这个人偶</p>
         <p class="hint">超过 {{ result.timeLimitSeconds }} 秒没分出胜负算输。</p>
+        <p v-for="band in result.bands ?? []" :key="band.ratio" :class="band.win ? 'win' : 'lose'">
+          战力 {{ Math.round(band.ratio * 100) }}%：{{ band.win ? "胜" : "负" }}，{{ round(band.durationSeconds) }} 秒，剩余生命
+          {{ Math.round(band.hpLeft * 100) }}%
+        </p>
       </template>
     </article>
   </el-dialog>
@@ -49,6 +53,7 @@ type TrialResult = {
   bossHit: number | null;
   bossHits: number | null;
   bossKillSeconds: number | null;
+  bands: { ratio: number; power: number; win: boolean; reason: string; durationSeconds: number; hpLeft: number }[] | null;
 };
 
 const props = defineProps<{ boss: { attack: number; defense: number; hp: number; interval: number } | null }>();

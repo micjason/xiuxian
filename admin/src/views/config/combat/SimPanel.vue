@@ -45,8 +45,8 @@
 
     <el-dialog v-model="powerOpen" :title="powerRow ? `${powerRow.displayName} 的战力` : '战力'" width="560px">
       <template v-if="powerRow?.powerDetail">
-        <p class="formula">战力 = 攻击 × 攻击权重 + 防御 × 防御权重 + 气血 × 气血权重 + 速度 × 速度权重，再四舍五入。</p>
-        <p>出手间隔 {{ powerRow.interval }} 秒。战力不算出手间隔，速度只按速度这个数乘权重。</p>
+        <p class="formula">这列是四项权重加出来的预算，不是对打用的展示战力。</p>
+        <p>展示战力是每秒伤害和有效生命的几何平均。出手间隔 {{ powerRow.interval }} 秒，这列加法不算这个间隔。</p>
         <ul class="math">
           <li v-for="line in powerRow.powerDetail.lines" :key="line.key">{{ line.label }} {{ line.stat }} × {{ line.weight }} = {{ line.amount }}</li>
         </ul>

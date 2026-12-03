@@ -10,7 +10,7 @@
 
 - 应用名：修仙
 - Android 包名：`com.micjason.xiuxian`
-- 当前已发布客户端：`0.6.7`（versionCode 24）。本机开发见 `docs/operations/local-dev.md`。
+- 本机客户端工程版本见 `game/project.godot`（当前 `0.18.30`）。战斗评分、演出和境界曲线见 ADR-0009。本机开发见 `docs/operations/local-dev.md`。
 - 首次安装测试包：`builds/development/0.1.0/xiuxian.apk`
 - 公开更新页：`https://github.com/micjason/xiuxian-releases/releases/latest`
 - `0.1.3` 及更早的清单：`https://cdn.jsdelivr.net/gh/micjason/xiuxian-releases@main/update.json`

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://faab779f400b7"
-path="res://.godot/imported/skill_poison.png-73b3a17fb673281f813c2f453cf4d1d2.ctex"
+uid="uid://dq6fl62whkib8"
+path="res://.godot/imported/skill_poison.png-a4e5b85133a617d938eb9b7070e90f7d.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/skill_poison.png"
-dest_files=["res://.godot/imported/skill_poison.png-73b3a17fb673281f813c2f453cf4d1d2.ctex"]
+dest_files=["res://.godot/imported/skill_poison.png-a4e5b85133a617d938eb9b7070e90f7d.ctex"]
 
 [params]
 

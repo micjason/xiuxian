@@ -3,6 +3,8 @@
  * 战斗判定复用 simulateBossFight + combatStats（与线上挑战同一套）。
  */
 import { simulateBossFight, toCombatSkills, type CombatSkill } from "../combat/battle.js";
+import { applySchoolResonance } from "../combat/skill-resonance.js";
+import { configuredSkills, runtimeConfigOf } from "../combat/runtime-config.js";
 import { qualityRow, slotName } from "../content/catalog.js";
 import { enhanceCap, enhancedStat, essenceCost, readEnhanceRules } from "../content/enhance.js";
 import { readGameRules } from "../content/rules.js";
@@ -499,7 +501,9 @@ function fightBoss(
     interval: boss ? boss.interval : stage.bossInterval,
   };
   const learned = state.skills.map((s) => ({ skillSlug: s.skillSlug, level: s.level, runningSlot: s.runningSlot }));
-  const skills: CombatSkill[] = toCombatSkills(learned, world.skills, openSkillSlotsFor(world, state.realmSlug));
+  const skills: CombatSkill[] = applySchoolResonance(
+    configuredSkills(toCombatSkills(learned, world.skills, openSkillSlotsFor(world, state.realmSlug)), runtimeConfigOf(world.globals.tuning?.battle)),
+  );
   // 与线上一致：无手动大招（ultOf 恒 null），只带运转技能
   const battle = simulateBossFight(fighter, monsterSide, battleConfigOf(world), null, [], skills);
   const bossName = boss?.name ?? stage.bossName ?? stage.displayName ?? stage.slug;

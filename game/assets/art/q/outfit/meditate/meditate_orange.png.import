@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://8006b33db8719"
-path="res://.godot/imported/meditate_orange.png-8f7cd808b4f0c47c7f653c8901d3f59d.ctex"
+uid="uid://04at4x74q5gy"
+path="res://.godot/imported/meditate_orange.png-46322756c8420917ad9a17aaf3a662ee.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/outfit/meditate/meditate_orange.png"
-dest_files=["res://.godot/imported/meditate_orange.png-8f7cd808b4f0c47c7f653c8901d3f59d.ctex"]
+dest_files=["res://.godot/imported/meditate_orange.png-46322756c8420917ad9a17aaf3a662ee.ctex"]
 
 [params]
 

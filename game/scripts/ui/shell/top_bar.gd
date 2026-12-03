@@ -3,11 +3,13 @@ extends Control
 ## 顶部栏（Q 版设计稿）：圆形头像、薄荷绿境界牌、「战」+ 总战力；右侧 灵石 / 葫芦 两个货币胶囊和邮件按钮；
 ## 第二行修为条（只在修炼、功法页显示，见 set_cultivation_visible）。
 ## 真实数据：境界名、战力（服务器 power，含装备）、灵石（state.spiritStones）、修为 / 突破所需。
-## 还没有的东西照设计显示，点了统一提示「功能暂未开放」：灵石旁的「+」、葫芦货币（没有数值，显示 — + 锁标）、邮件。
+## 还没有的东西照设计显示，点了统一提示「功能暂未开放」：灵石旁的「+」、葫芦货币（没有数值，显示 — + 锁标）。
+## 邮件打开飞剑传书。有未读或未领附件时，按钮上显示红点数字。
 ## 点头像发 settings_pressed（设置面板）；点修为条右侧状态钮发 breakthrough_pressed（外壳决定开突破弹窗还是提示）。
 
 signal settings_pressed
 signal breakthrough_pressed
+signal mail_pressed
 
 ## 带修为条时的高度（不含刘海）；只有第一行时是 COMPACT_HEIGHT。
 const HEIGHT := 264
@@ -26,6 +28,7 @@ var _face: TextureRect
 var _face_base: Texture2D
 var _avatar: Button
 var _mail: Button
+var _mail_count: Label
 var _content: Control
 var _show_cult := true
 
@@ -129,7 +132,7 @@ func _build_identity() -> void:
 	_content.add_child(_power)
 
 
-## 右上角：灵石（真实数值）、葫芦（暂未开放，显示 — + 锁标）、邮件（暂无）。右对齐，宽屏也贴右边。
+## 右上角：灵石（真实数值）、葫芦（暂未开放，显示 — + 锁标）、邮件（飞剑传书）。右对齐，宽屏也贴右边。
 ## 坐标照 SPEC_Q 第 8 节：灵石 462,112,250；葫芦 742,112,170；邮件 946,100,100（画布 1080 宽）。
 func _build_currencies() -> void:
 	var stone := _currency("res_stone", "StonePill", 76)
@@ -173,7 +176,32 @@ func _build_currencies() -> void:
 		env.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_mail.add_child(env)
 	_mail.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	LockedFeature.wire_locked(_mail, "mail", 34)
+	_mail.pressed.connect(func() -> void: mail_pressed.emit())
+	var badge := Panel.new()
+	badge.name = "MailBadge"
+	badge.visible = false
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.offset_left = -36
+	badge.offset_top = -4
+	badge.offset_right = 8
+	badge.offset_bottom = 32
+	var badge_box := StyleBoxFlat.new()
+	badge_box.bg_color = UiTokens.Q_RED
+	badge_box.corner_radius_top_left = 16
+	badge_box.corner_radius_top_right = 16
+	badge_box.corner_radius_bottom_left = 16
+	badge_box.corner_radius_bottom_right = 16
+	badge.add_theme_stylebox_override("panel", badge_box)
+	_mail_count = Label.new()
+	_mail_count.name = "Count"
+	_mail_count.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mail_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mail_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mail_count.add_theme_font_size_override("font_size", 22)
+	_mail_count.add_theme_color_override("font_color", UiTokens.Q_WHITE)
+	badge.add_child(_mail_count)
+	_mail.add_child(badge)
 	_content.add_child(_mail)
 
 
@@ -325,6 +353,18 @@ func bind(state: Dictionary) -> void:
 	else:
 		_cult_status.text = "还差 %s" % OfflineView.grouped(cost - cultivation)
 	QKit.style_button(_cult_status, kind, 30)
+	var mail: Dictionary = state.get("mail", {}) if typeof(state.get("mail", null)) == TYPE_DICTIONARY else {}
+	var unclaimed := int(mail.get("unclaimed", 0))
+	var unread := int(mail.get("unread", 0))
+	var badge := _mail.get_node_or_null("MailBadge") as Control
+	if badge != null:
+		badge.visible = unclaimed > 0 or unread > 0
+		if unclaimed > 99:
+			_mail_count.text = "99+"
+		elif unclaimed > 0:
+			_mail_count.text = str(unclaimed)
+		else:
+			_mail_count.text = ""
 
 
 func power_text() -> String:

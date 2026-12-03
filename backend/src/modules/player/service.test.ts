@@ -6,7 +6,7 @@ import { testAdmin } from "../../test/admin.js";
 import { publish, saveRealm } from "../content/service.js";
 import { listOperations } from "../operations/record.js";
 import { withDb } from "../../test/db.js";
-import { piecePower } from "./power.js";
+import { combatScores, DEFAULT_RAGE } from "../combat/rating.js";
 import { openProgress, tryBreakthrough } from "./service.js";
 
 const start = new Date("2026-10-06T00:00:00.000Z");
@@ -80,7 +80,14 @@ describe("openProgress", { timeout: 20_000 }, () => {
         realmName: "凡人",
         cultivation: 100,
         gained: 100,
-        power: piecePower({ attack: 10, defense: 6, hp: 50, speed: 0 }, weights),
+        power: combatScores({
+          attack: 10,
+          defense: 6,
+          hp: 50,
+          interval: 1.5,
+          realmDefense: 6,
+          rage: DEFAULT_RAGE,
+        }).power,
       });
       const second = await openProgress(db, player.playerId, later);
       expect(second.cultivation).toBe(100);

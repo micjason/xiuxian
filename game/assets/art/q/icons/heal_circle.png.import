@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://7cf6c5fe0837a"
-path="res://.godot/imported/heal_circle.png-f1df6647cc442323f9e42a08fbcf747e.ctex"
+uid="uid://bbrmebena2hqh"
+path="res://.godot/imported/heal_circle.png-e60be845b991e9f0c1d9a8c03d28b671.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/heal_circle.png"
-dest_files=["res://.godot/imported/heal_circle.png-f1df6647cc442323f9e42a08fbcf747e.ctex"]
+dest_files=["res://.godot/imported/heal_circle.png-e60be845b991e9f0c1d9a8c03d28b671.ctex"]
 
 [params]
 

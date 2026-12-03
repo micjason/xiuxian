@@ -8,14 +8,14 @@ import { QUALITY_TABLE } from "./catalog.js";
 import { listManualAndSets } from "./manual-gear.js";
 
 /** 默认装备预算比例；实际值在「装备配置」里改（content_globals.tuning.gearBudgetRatio）。 */
-export const GEAR_BUDGET_RATIO = 0.55;
+export const GEAR_BUDGET_RATIO = 0.25;
 
 /**
  * 装备速度比例：鞋子、饰品上的“速度”数值按预算算出来的值再乘这个比例（0–1），
  * 省下的战力原样补到同一部位的另一项属性（鞋子补气血、饰品补攻击），所以每件装备的战力不变，只是少一点速度。
  * 1 = 不压速度（第 1 周之前的行为）；越小，出手间隔越难缩短。默认 0.3（第 1 周模拟时是 0.1）：第 1b 周模拟里，这个值让三个大境界的参考出手间隔落在 1.2 / 1.1 / 1.0 左右，和设计表 2.1 一致，普通怪击杀间隔与设计表 2.5 相差不到 10%（见 tools/sim 报告）。
  */
-export const DEFAULT_GEAR_SPEED_FACTOR = 0.3;
+export const DEFAULT_GEAR_SPEED_FACTOR = 1;
 
 type GearStat = GearStatKey;
 

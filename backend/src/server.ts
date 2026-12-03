@@ -3,6 +3,8 @@ import path from "node:path";
 import { loadConfig } from "./config.js";
 import { getDb } from "./db/client.js";
 import { buildApp } from "./app.js";
+import { installPlayableCodex } from "./modules/content/playable-codex.js";
+import { installChapterDepth } from "./modules/content/chapter-depth.js";
 import { startSessionCleanup } from "./modules/auth/sessions.js";
 import { writeCrash } from "./modules/operations/record.js";
 
@@ -27,6 +29,18 @@ process.on("unhandledRejection", (error) => {
 });
 
 const db = getDb();
+try {
+  const installed = await installPlayableCodex(db);
+  if (installed.changed) {
+    console.log(`[codex] 已写入 ${installed.sets} 套套装、${installed.skills} 门技能`);
+  }
+  const depth = await installChapterDepth(db);
+  if (depth.changed) {
+    console.log(`[chapters] 新增 ${depth.stages} 关，补上 ${depth.trials} 个首领机制，挂上 ${depth.gates} 道突破闸`);
+  }
+} catch (error) {
+  console.error("[codex] 套装和技能目录没有写进数据库。先跑迁移 0080 再启动。", error);
+}
 const stopSessionCleanup = startSessionCleanup(db);
 const app = await buildApp(db);
 const port = config.PORT;

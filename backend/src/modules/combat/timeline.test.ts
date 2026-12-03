@@ -26,8 +26,8 @@ describe("authoritative complete timeline", () => {
     const skill = result.log.find(e => e.kind === "skill")!;
     expect(skill.statuses?.map(e => e.kind)).toEqual(expect.arrayContaining(["attack_up", "defense_down", "shield"]));
     expect(result.log.find(e => e.side === "boss")?.absorbed).toBe(20);
-    expect(result.log.find(e => e.t === 2 && e.side === "player")?.damage).toBeCloseTo(hitDamage(20, 5, 1));
-    expect(result.log.find(e => e.t === 3 && e.side === "player")?.damage).toBeCloseTo(hitDamage(10, 10, 1));
+    expect(result.log.find(e => e.t === 2 && e.side === "player")?.damage).toBeCloseTo(hitDamage(20, 5, 10));
+    expect(result.log.find(e => e.t === 3 && e.side === "player")?.damage).toBeCloseTo(hitDamage(10, 10, 10));
     expect(result.log.find(e => e.t === 3 && e.side === "player")?.statuses).toEqual([]);
   });
   it("heals after taking damage and keeps shield absorption out of health damage", () => {

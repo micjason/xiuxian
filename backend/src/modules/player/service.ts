@@ -1,4 +1,5 @@
 import { startingRealm } from "../auth/service.js";
+import { ACTIVE_GUIDE } from "../loop/guide.js";
 import { eq } from "drizzle-orm";
 import { withTransaction, type Tx } from "../../db/tx.js";
 import {
@@ -195,6 +196,7 @@ export async function resetPlayer(db: Db, username: string, now: Date) {
       cultivation: 0,
       realmSlug: start.slug,
       lastSettledAt: now,
+      guide: ACTIVE_GUIDE,
     });
     return { ok: true };
   }
@@ -211,6 +213,7 @@ export async function resetPlayer(db: Db, username: string, now: Date) {
       waveProgress: 0,
       waveDeathsInRow: 0,
       lastChallengeAt: null,
+      guide: ACTIVE_GUIDE,
     })
     .where(eq(playerStates.playerId, player.id));
   return { ok: true };

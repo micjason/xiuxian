@@ -1,6 +1,7 @@
 extends GutTest
 ## Q 版界面（2026-10-20 设计稿 q_*）：底栏 5 格 + 中间「突破」大圆钮的三种状态、
-## 统一的「功能暂未开放」提示（邮件、葫芦、炼丹、宝箱、双倍领取、功法升级/切换、洞府静室/升级、自动挑战、一键出售），
+## 统一的「功能暂未开放」提示（葫芦、炼丹、宝箱、双倍领取、功法升级/切换、洞府静室/升级、自动挑战、一键出售）。
+## 顶栏传书已接通飞剑传书。
 ## 以及离线「领取」仍然真的确认已读。
 
 
@@ -112,17 +113,14 @@ func test_locked_buttons_all_say_feature_not_open() -> void:
 	var top := scene.get("_top_bar") as Control
 	var mail := top.find_child("MailButton", true, false) as BaseButton
 	assert_not_null(mail)
-	assert_true(LockedFeature.is_locked(mail))
+	assert_false(LockedFeature.is_locked(mail), "传书已开放")
 	var before := LockedFeature.count
 	mail.pressed.emit()
-	assert_eq(LockedFeature.count, before + 1)
-	assert_eq(LockedFeature.last_feature, "mail")
-	assert_eq(toast.text(), LockedFeature.TEXT)
+	await get_tree().process_frame
+	assert_eq(LockedFeature.count, before, "点传书不再提示未开放")
+	assert_true((scene.get("_mail_box") as Control).visible)
 	var expected := {
-		"_top_bar": ["mail", "currency_gourd"],
-		"_home_page": ["alchemy"],  # 宝箱：有 pending 离线收益时当再领入口，不再常驻 LockedFeature
-		"_skill_page": ["skill_upgrade"],
-		# 洞府 v1 已换成药园/炼丹/强化入口，不再挂 LockedFeature
+		"_top_bar": ["currency_gourd"],
 		"_bag_page": ["bag_sell"],
 		"_offline_popup": ["offline_double"],
 	}

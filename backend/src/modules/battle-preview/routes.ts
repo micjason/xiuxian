@@ -10,6 +10,10 @@ import { keyedPng } from "../animation/frames.js";
 import { assertUploadSize } from "../animation/store.js";
 import { parseDocument, parseKeepIds } from "./document.js";
 import { assertClipFiles, clipDirectory, frameFile, pruneClipDirectories, readDraft, writeDraft } from "./store.js";
+import { eq } from "drizzle-orm";
+import { contentGlobals } from "../../db/schema.js";
+import { bumpContentVersion } from "../content/snapshot.js";
+import { tuningOf } from "../content/tuning.js";
 import { clientPlayback, DEFAULT_FRAME_MS, type PreviewClip, type PreviewFrame } from "./strike.js";
 
 type Upload = { filename: string; bytes: Buffer };
@@ -18,6 +22,17 @@ export async function registerBattlePreviewRoutes(app: FastifyInstance, deps: { 
   app.get("/admin/battle-preview/draft", async () => {
     const row = await readDraft(deps.db);
     return { draft: row?.document ?? null, updatedAt: row?.updatedAt ?? null };
+  });
+
+  app.post("/admin/battle-preview/publish", async (request) => {
+    const row = await readDraft(deps.db);
+    const playback = clientPlayback(row?.document ?? null);
+    const [globals] = await deps.db.select().from(contentGlobals).where(eq(contentGlobals.id, 1)).limit(1);
+    if (!globals) throw new AppError("INVALID_INPUT", "请先新建境界");
+    const tuning = { ...tuningOf(globals.tuning), actors: { playback, publishedAt: deps.now().toISOString() } };
+    await deps.db.update(contentGlobals).set({ tuning, updatedAt: deps.now(), updatedBy: request.actor?.actorId ?? null }).where(eq(contentGlobals.id, 1));
+    const version = await bumpContentVersion(deps.db);
+    return { version, playback };
   });
 
   app.get("/battle-preview/playback", async () => {

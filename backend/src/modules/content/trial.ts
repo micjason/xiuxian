@@ -1,5 +1,6 @@
 import { contentTrialPuppets } from "../../db/schema.js";
 import { hitDamage, simulateBattle } from "../combat/battle.js";
+import { DEFAULT_RAGE, powerBands } from "../combat/rating.js";
 import { AppError } from "../../shared/errors.js";
 import type { Db } from "../operations/record.js";
 import { battleConfigOf } from "../loop/actions.js";
@@ -27,6 +28,7 @@ export type TrialPuppetResult = {
   bossHit: number | null;
   bossHits: number | null;
   bossKillSeconds: number | null;
+  bands: { ratio: number; power: number; win: boolean; reason: string; durationSeconds: number; hpLeft: number }[] | null;
 };
 
 function bossNumber(value: unknown, label: string): number {
@@ -65,6 +67,7 @@ function failed(view: Pick<PuppetView, "id" | "displayName" | "kindName">, error
     bossHit: null,
     bossHits: null,
     bossKillSeconds: null,
+    bands: null,
   };
 }
 
@@ -102,7 +105,7 @@ export async function runTrial(db: Db, input: TrialInput) {
       interval: view.interval,
       power: view.power,
     };
-    const battle = simulateBattle(player, boss, config);
+    const battle = simulateBattle(player, boss, { ...config, rage: DEFAULT_RAGE, random: () => 1 });
     const playerHit = hitDamage(player.attack, boss.defense, config.defenseConstant);
     const bossHit = hitDamage(boss.attack, player.defense, config.defenseConstant);
     const playerHits = playerHit > 0 ? Math.ceil(boss.hp / playerHit) : null;
@@ -123,6 +126,11 @@ export async function runTrial(db: Db, input: TrialInput) {
       bossHit,
       bossHits,
       bossKillSeconds: bossHits == null ? null : bossHits * boss.interval,
+      bands: powerBands(
+        { attack: player.attack, defense: player.defense, hp: player.hp, interval: player.interval },
+        boss,
+        config,
+      ),
     };
   });
   return { results };

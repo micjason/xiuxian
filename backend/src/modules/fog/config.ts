@@ -28,6 +28,8 @@ export type FogMonsterObject = {
   loot: FogLoot[];
   skillBookSkillSlug?: string;
   isExit?: boolean;
+  /** 已发布演员。客户端按这个 id 换身体，不再全员共用一张图。 */
+  actorId?: string;
 };
 
 export type FogEventOption = {
@@ -256,6 +258,7 @@ function asObjects(raw: unknown): FogMapObject[] {
           typeof o.skillBookSkillSlug === "string"
             ? o.skillBookSkillSlug
             : undefined,
+        actorId: typeof o.actorId === "string" && o.actorId ? o.actorId : undefined,
       });
     } else if (kind === "event") {
       const optionsRaw = Array.isArray(o.options) ? o.options : [];

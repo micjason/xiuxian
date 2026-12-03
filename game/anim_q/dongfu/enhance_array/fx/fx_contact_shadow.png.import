@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c10d855436336"
-path="res://.godot/imported/fx_contact_shadow.png-10d855436336709e.ctex"
+uid="uid://ctn0r6n3hvgi4"
+path="res://.godot/imported/fx_contact_shadow.png-10d855436336709e799c33affe275796.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://anim_q/dongfu/enhance_array/fx/fx_contact_shadow.png"
-dest_files=["res://.godot/imported/fx_contact_shadow.png-10d855436336709e.ctex"]
+dest_files=["res://.godot/imported/fx_contact_shadow.png-10d855436336709e799c33affe275796.ctex"]
 
 [params]
 
@@ -27,7 +27,13 @@ mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
-process/fix_to_srgb=false
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0

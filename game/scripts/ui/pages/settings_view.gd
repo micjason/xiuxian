@@ -13,8 +13,9 @@ signal credits_requested
 signal closed
 ## 玩家勾选/取消挂机自动分解品质后发出（qualities 为白绿蓝紫橙的 key 数组）。
 signal auto_decompose_changed(qualities: Array)
+signal replay_guide_requested
 
-const FRAME_SIZE := Vector2(960, 1620)  # 加「挂机自动分解」品质勾选块
+const FRAME_SIZE := Vector2(960, 1712)  # 版本区下面留「再看一次引导」
 const QUALITY_KEYS: Array[String] = ["white", "green", "blue", "purple", "orange"]
 const QUALITY_WORDS: Array[String] = ["白", "绿", "蓝", "紫", "橙"]
 const DEFAULT_AUTO_QUALITIES: Array[String] = ["white", "green", "blue"]
@@ -431,7 +432,7 @@ func _tile(text: String, icon: String, width: int) -> Button:
 
 
 func _build_version() -> void:
-	var well := _well(Rect2(26, 1212, 908, 232), "SettingsVersion")
+	var well := _well(Rect2(26, 1212, 908, 324), "SettingsVersion")
 	_at(well, UiKit.label("版本号", 28, LABEL_GREY), Vector2(28, 12))
 	_version = QKit.title("", 38, UiTokens.TEXT)
 	_version.name = "SettingsVersionText"
@@ -444,6 +445,10 @@ func _build_version() -> void:
 	_check.name = "CheckUpdateButton"
 	_check.pressed.connect(func() -> void: check_update_requested.emit())
 	_at(well, _check, Vector2(580, 12), Vector2(300, _check.custom_minimum_size.y))
+	var replay := QKit.button("再看一次引导", "o", 84, 32)
+	replay.name = "ReplayGuideButton"
+	replay.pressed.connect(func() -> void: replay_guide_requested.emit())
+	_at(well, replay, Vector2(28, 226), Vector2(852, replay.custom_minimum_size.y))
 
 
 ## 「致谢与版本」入口条（17.11，已开放）：strip_cream_96 852×92（版本块内 28,124）+ icon_set_thanks 64 + 标题 38 + 说明 26 + ›；
@@ -469,7 +474,7 @@ func _build_credits_row(well: Control) -> void:
 func _build_logout() -> void:
 	var button := QKit.button("", "r", 124, 50)
 	button.name = "LogoutButton"
-	_at(_frame, button, Vector2(40, 1474), Vector2(880, button.custom_minimum_size.y))
+	_at(_frame, button, Vector2(40, 1566), Vector2(880, button.custom_minimum_size.y))
 	var row := UiKit.hbox(14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE

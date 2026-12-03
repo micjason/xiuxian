@@ -1,4 +1,5 @@
 import { DEFAULT_TUNING, layerFactorOf, type Tuning } from "../content/tuning.js";
+import { combatScores, DEFAULT_RAGE } from "./rating.js";
 export type StatInput = {
   attack: number;
   defense: number;
@@ -8,6 +9,8 @@ export type StatInput = {
   minInterval: number;
   speedBase: number;
   weights: { attack: number; defense: number; hp: number; speed: number };
+  /** 同境裸防御。有效生命按它做尺度，身上多出来的防御才会加战力。 */
+  realmDefense?: number;
 };
 
 export function sumReachedRealmStats(
@@ -41,16 +44,28 @@ export function skillLayerFactor(level: number, tuning: Pick<Tuning, "skillLayer
 
 export function computePower(input: StatInput): { interval: number; power: number } {
   const interval = Math.max(input.minInterval, (input.baseInterval * input.speedBase) / (input.speedBase + Math.max(input.speed, 0)));
-  return { interval, power: ratePower(input, input.weights) };
+  const power = combatScores({
+    attack: input.attack,
+    defense: input.defense,
+    hp: input.hp,
+    interval,
+    realmDefense: input.realmDefense ?? Math.max(input.defense, 1),
+    rage: DEFAULT_RAGE,
+  }).power;
+  return { interval, power };
 }
 
 export function bossPower(
   boss: { attack: number; defense: number; hp: number; interval: number },
-  input: { baseInterval: number; speedBase: number; weights: { attack: number; defense: number; hp: number; speed: number } },
+  input: { baseInterval?: number; speedBase?: number; weights?: { attack: number; defense: number; hp: number; speed: number }; realmDefense?: number },
 ): number {
-  const speed = Math.max(0, input.speedBase * (input.baseInterval / boss.interval - 1));
-  const weights = input.weights;
-  return boss.attack * weights.attack + boss.defense * weights.defense + boss.hp * weights.hp + speed * weights.speed;
+  return combatScores({
+    attack: boss.attack,
+    defense: boss.defense,
+    hp: boss.hp,
+    interval: boss.interval,
+    realmDefense: input.realmDefense ?? Math.max(boss.defense, 1),
+  }).power;
 }
 
 export function breakthroughRate(input: {

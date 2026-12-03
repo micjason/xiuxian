@@ -64,10 +64,11 @@ export const navTree: NavGroup[] = [
       },
       { path: "/config/enhance", label: "装备强化", desc: "强化经验、等级上限、属性加成、突破节点、分解返还", keywords: "强化 经验 分解 上限 品质 成长 突破 材料" },
       { path: "/config/combat", label: "战斗公式与参数", desc: "伤害、出手、战力权重、行囊与离线参数、试炼模拟", keywords: "规则 公式 k 权重 人偶 战力 模拟 冷却" },
+      { path: "/config/fog", label: "迷雾地图", desc: "问心谷格子、阻挡和怪物演员", keywords: "迷雾 问心谷 格子 演员", isNew: true },
       {
         path: "/config/animation",
         label: "战斗动画",
-        desc: "整理战斗画面草稿并预演普通一击。只存在后台草稿里，不会改到线上",
+        desc: "上传序列帧、预演三拍样例，发布后游戏按演员 id 播放",
         keywords: "动画 序列帧 抽帧 预览 草稿 待机 出招 受击",
         isNew: true,
       },
@@ -99,11 +100,18 @@ export const navTree: NavGroup[] = [
   },
   {
     key: "ops",
-    title: "公告弹窗",
+    title: "公告与传书",
     icon: "Present",
     items: [
       { path: "/ops/announcements", label: "公告", desc: "登录公告", keywords: "通知" },
       { path: "/ops/popups", label: "弹窗", desc: "弹窗类型的优先级与开关" },
+      {
+        path: "/ops/mail",
+        label: "飞剑传书",
+        desc: "给指定玩家或全服发补偿、福利和系统信，玩家在邮箱里领取",
+        keywords: "邮件 补偿 福利 传书 附件 一键领取",
+        isNew: true,
+      },
     ],
   },
   {
@@ -123,7 +131,6 @@ export const navTree: NavGroup[] = [
  * 阶段划分见 docs/roadmap/phases.md：A 阶段只做单人可玩的完整玩法和后台；B 阶段才做安全与运营。
  */
 export const plannedFeatures: { label: string; phase: string }[] = [
-  { label: "邮件与补偿", phase: "B" },
   { label: "礼包与兑换码", phase: "B" },
   { label: "商品与订单", phase: "B" },
   { label: "封禁与回滚", phase: "B" },
@@ -161,7 +168,6 @@ export const legacyRedirects: Record<string, string> = {
   "/announcements": "/ops/announcements",
   "/popups": "/ops/popups",
   "/operations": "/system/audit",
-  "/ops/mail": "/ops/announcements",
   "/ops/gifts": "/ops/announcements",
   "/ops/codes": "/ops/announcements",
   "/ops/shop": "/ops/announcements",

@@ -131,7 +131,7 @@ describe("migrations 0040–0045 (第三批：章节、每关首领、首领规�
           boss: row.bosses?.map((b) => ({ name: b.name, artKey: b.artKey, firstClear: b.firstClear })),
           }));
       expect(shape(once)).toEqual(shape(seed));
-      expect((await db.select().from(contentStages).where(eq(contentStages.slug, "lianqi_2")))[0]).toMatchObject({ sortOrder: 2, bossName: "赤眼妖狐", bossHp: 625 });
+      expect((await db.select().from(contentStages).where(eq(contentStages.slug, "lianqi_2")))[0]).toMatchObject({ sortOrder: 2, bossName: "赤眼妖狐", bossHp: 630 });
       // 0044：精英的立绘写进库里（后台不再显示成「没配图」）；章末首领用自己的；0046 再换成统一首领立绘 boss_*
       const stored = new Map(
         (await db.select().from(contentStages))

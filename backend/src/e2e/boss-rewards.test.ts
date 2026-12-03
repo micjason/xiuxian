@@ -32,8 +32,12 @@ async function boot(db: TestDb, name: string, realmSlug = "lianqi_3") {
     clock = date;
   };
   const bag = async () => (await db.select().from(playerItems).where(eq(playerItems.playerId, player!.id))).filter((row) => !row.equippedSlot);
-  const weakBear = async (hp = 5) =>
-    db.update(contentStages).set({ bosses: [{ ...(await db.select().from(contentStages).where(eq(contentStages.slug, "lianqi_3")))[0]!.bosses[0]!, hp, attack: 1 }] }).where(eq(contentStages.slug, "lianqi_3"));
+  const weakBear = async (hp = 5) => {
+    const current = (await db.select().from(contentStages).where(eq(contentStages.slug, "lianqi_3")))[0]!.bosses[0]!;
+    await db.update(contentStages).set({
+      bosses: [{ ...current, hp, attack: 1, rules: { ...(current.rules ?? {}), statMode: "manual", autoChallenge: false } }],
+    }).where(eq(contentStages.slug, "lianqi_3"));
+  };
   return { app, headers, playerId: player!.id, challenge, state, setClock, bag, weakBear };
 }
 
@@ -49,19 +53,19 @@ describe("boss first-clear fixed rewards", () => {
       expect(body.battle.win).toBe(true);
       expect(body.reward).toMatchObject({ firstClear: true, cultivation: 1500, rewarded: false });
       const slugs = body.drops.map((row: { itemSlug: string }) => row.itemSlug);
-      expect(slugs).toContain("gear_major1_accessory_blue");
+      expect(slugs).toContain("gear_qi_accessory_blue");
       expect(slugs).toContain("enh_stone_low");
       expect(body.drops.find((row: { itemSlug: string }) => row.itemSlug === "enh_stone_low").quantity).toBe(3);
       const rows = await bag();
       expect(rows.find((row) => row.itemSlug === "enh_stone_low")?.quantity).toBe(3);
-      expect(rows.some((row) => row.itemSlug === "gear_major1_accessory_blue")).toBe(true);
-      expect(rows.some((row) => row.itemSlug.startsWith("b") && row.itemSlug !== "gear_major1_accessory_blue")).toBe(true); // 青元诀功法书
+      expect(rows.some((row) => row.itemSlug === "gear_qi_accessory_blue")).toBe(true);
+      expect(rows.some((row) => row.itemSlug.startsWith("b") && row.itemSlug !== "gear_qi_accessory_blue")).toBe(true); // 青元诀功法书
       expect(body.state.cultivation).toBeGreaterThanOrEqual(before.cultivation + 1500);
       expect(body.state.cultivation).toBeLessThan(before.cultivation + 1500 + 60);
       // 第二次不再给首通奖励
       const again = (await challenge("lianqi_3")).json();
       expect(again.reward.firstClear).toBe(false);
-      expect(again.drops.some((row: { itemSlug: string }) => row.itemSlug === "gear_major1_accessory_blue")).toBe(false);
+      expect(again.drops.some((row: { itemSlug: string }) => row.itemSlug === "gear_qi_accessory_blue")).toBe(false);
       await app.close();
     });
   });
@@ -71,7 +75,7 @@ describe("boss first-clear fixed rewards", () => {
       const { app, challenge, bag, weakBear, playerId } = await boot(db, "boss_b");
       await weakBear();
       for (let index = 0; index < 20; index += 1) {
-        await db.insert(playerItems).values({ playerId, itemSlug: "gear_major1_weapon_blue", isStack: false, quantity: 1, source: "test", acquiredAt: new Date(start.getTime() - 1000 * (index + 1)) });
+        await db.insert(playerItems).values({ playerId, itemSlug: "gear_qi_weapon_blue", isStack: false, quantity: 1, source: "test", acquiredAt: new Date(start.getTime() - 1000 * (index + 1)) });
       }
       // 20/20：照常打，不在挑战前腾格
       const first = await challenge("lianqi_3");
@@ -111,7 +115,7 @@ describe("boss first-clear fixed rewards", () => {
       const { app, challenge, weakBear, playerId } = await boot(db, "boss_c");
       await weakBear();
       for (let index = 0; index < 20; index += 1) {
-        await db.insert(playerItems).values({ playerId, itemSlug: "gear_major1_weapon_white", isStack: false, quantity: 1, source: "test", acquiredAt: new Date(start.getTime() - 1000 * (index + 1)) });
+        await db.insert(playerItems).values({ playerId, itemSlug: "gear_qi_weapon_white", isStack: false, quantity: 1, source: "test", acquiredAt: new Date(start.getTime() - 1000 * (index + 1)) });
       }
       // 自动分解开着也不再在挑战前腾格，也不拒绝
       const response = await challenge("lianqi_3");
@@ -126,7 +130,7 @@ describe("boss first-clear fixed rewards", () => {
       const { app, challenge, bag, weakBear, playerId } = await boot(db, "boss_m");
       await weakBear();
       for (let index = 0; index < 20; index += 1) {
-        await db.insert(playerItems).values({ playerId, itemSlug: "gear_major1_weapon_blue", isStack: false, quantity: 1, source: "test" });
+        await db.insert(playerItems).values({ playerId, itemSlug: "gear_qi_weapon_blue", isStack: false, quantity: 1, source: "test" });
       }
       const response = await challenge("lianqi_3");
       expect(response.statusCode).toBe(200);
@@ -163,12 +167,12 @@ describe("boss repeat rewards: gear quality follows 首领规则「重复奖励�
       await challenge("lianqi_3"); // 首通
       const first = (await challenge("lianqi_3")).json();
       // 掷骰 0 = 最低一档有概率的品质：默认章末白 0% → 绿；部位等概率，掷 0 = 武器
-      expect(first.drops.map((row: { itemSlug: string }) => row.itemSlug).filter((slug: string) => slug.startsWith("gear_"))).toEqual(["gear_major1_weapon_green"]);
+      expect(first.drops.map((row: { itemSlug: string }) => row.itemSlug).filter((slug: string) => slug.startsWith("gear_"))).toEqual(["gear_qi_weapon_green"]);
       await setBossRules(db, (rules) => {
         rules.repeatGearQualityPct = { white: 0, green: 0, blue: 0, purple: 0, orange: 100 };
       });
       const body = (await challenge("lianqi_3")).json();
-      expect(body.drops.map((row: { itemSlug: string }) => row.itemSlug).filter((slug: string) => slug.startsWith("gear_"))).toEqual(["gear_major1_weapon_orange"]);
+      expect(body.drops.map((row: { itemSlug: string }) => row.itemSlug).filter((slug: string) => slug.startsWith("gear_"))).toEqual(["gear_qi_weapon_orange"]);
       await app.close();
     });
   });
@@ -191,7 +195,7 @@ describe("boss repeat rewards: one global daily boss challenge total (Beijing ti
       }
       expect(rewarded).toEqual([true, true, true, true, true, false]);
       // roll 0 = 最低一档有概率的品质：章末默认白 0%，所以是绿
-      expect(gear).toEqual(Array(5).fill("gear_major1_weapon_green"));
+      expect(gear).toEqual(Array(5).fill("gear_qi_weapon_green"));
       let daily = (await db.select().from(playerStates).where(eq(playerStates.playerId, playerId)))[0]!;
       expect(daily).toMatchObject({ bossDailyCount: 5, bossDailyDay: "2026-10-08" });
       expect((await state()).bossDailyTotal).toMatchObject({ used: 5, limit: 5 });

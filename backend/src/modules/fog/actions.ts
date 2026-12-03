@@ -27,6 +27,8 @@ import {
   toCombatSkills,
   type BattleResult,
 } from "../combat/battle.js";
+import { applySchoolResonance } from "../combat/skill-resonance.js";
+import { applyMastery } from "../combat/mastery.js";
 import { shanghaiDayKey } from "../dongfu/array-daily.js";
 import { addStack } from "../loop/bag.js";
 import {
@@ -399,11 +401,12 @@ async function playerFighter(tx: Tx, world: World, playerId: string) {
   const equipped = items.filter((row) => row.equippedSlot).map((row) => ({ slug: row.itemSlug, enhanceLevel: row.enhanceLevel }));
   const running = skills.filter((row) => row.runningSlot).map((row) => ({ slug: row.skillSlug, level: row.level }));
   const stats = combatStats(world, state.realmSlug, equipped, running);
+  const masteryOf = new Map(skills.map((row) => [row.skillSlug, row.mastery ?? 0]));
   const combatSkills = toCombatSkills(
     skills.map((s) => ({ skillSlug: s.skillSlug, runningSlot: s.runningSlot })),
     world.skills,
     openSkillSlotsFor(world, state.realmSlug),
-  );
+  ).map((skill) => applyMastery(skill, masteryOf.get(skill.slug) ?? 0));
   return {
     side: { attack: stats.attack, defense: stats.defense, hp: stats.hp, interval: stats.interval },
     skills: combatSkills,
@@ -585,6 +588,7 @@ export async function battleFog(
     interval: number;
   };
   let monsterName: string;
+  let actorId = obj.id;
   let loot: FogLoot[];
   let skillBookSkillSlug: string | undefined;
   const grantSkillBook = false;
@@ -603,6 +607,7 @@ export async function battleFog(
       interval: m.interval,
     };
     monsterName = m.name;
+    actorId = m.actorId ?? m.id;
     loot = m.loot;
     skillBookSkillSlug = m.skillBookSkillSlug;
     onWin = () => {
@@ -630,7 +635,7 @@ export async function battleFog(
 
   const fighter = await playerFighter(tx, world, playerId);
   const runtime = runtimeConfigOf(world.globals.tuning?.battle);
-  const skills = configuredSkills(fighter.skills, runtime);
+  const skills = applySchoolResonance(configuredSkills(fighter.skills, runtime));
   const playerSide = { ...fighter.side, ...combatTraits(skills, runtime) };
   // Fog owns its enemy/loot/time limit, sharing only damage rules and playback.
   const timeLimitSeconds = map.timeLimitSeconds ?? runtime.fogTimeLimitSeconds;
@@ -658,7 +663,7 @@ export async function battleFog(
     fog: toDto(config, map, run),
     playback: {
       player: playerSide,
-      monster: { id: obj.id, name: monsterName, ...monsterSide },
+      monster: { id: obj.id, name: monsterName, actorId, artKey: actorId, ...monsterSide },
       timeLimitSeconds,
       rageMax: runtime.rage.max,
       speeds: runtime.speeds,

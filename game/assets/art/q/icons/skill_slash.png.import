@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://161e2f79a2a60"
-path="res://.godot/imported/skill_slash.png-5278eb744df04dd67662f62cf97ec769.ctex"
+uid="uid://j3kttf6hcvee"
+path="res://.godot/imported/skill_slash.png-293bbf8402b583c58ed7a9d252b7563e.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/skill_slash.png"
-dest_files=["res://.godot/imported/skill_slash.png-5278eb744df04dd67662f62cf97ec769.ctex"]
+dest_files=["res://.godot/imported/skill_slash.png-293bbf8402b583c58ed7a9d252b7563e.ctex"]
 
 [params]
 

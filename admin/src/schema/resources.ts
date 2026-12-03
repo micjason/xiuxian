@@ -171,14 +171,14 @@ export const bossSchema: Schema = {
 export const rulesSchema: Schema = {
   title: "战斗公式与参数",
   groups: [
-    { key: "damage", title: "伤害", desc: "每下伤害 = 攻击 × 攻击 ÷（攻击 + k × 对方防御）" },
+    { key: "damage", title: "伤害", desc: "每下伤害 = 攻击 ×（1 − 防御 ÷（防御 + 境系数））" },
     { key: "speed", title: "出手", desc: "出手间隔 = 基础出手间隔 × 速度基数 ÷（速度基数 + 速度），不短于最短出手间隔" },
-    { key: "power", title: "战力权重", desc: "战力 = 各项属性 × 对应权重，再四舍五入。权重只影响战力数字，不影响实际伤害。" },
+    { key: "power", title: "战力权重", desc: "展示战力是每秒伤害和有效生命的几何平均。这四个权重只用来拆装备预算，不决定谁打得过谁。" },
     { key: "battle", title: "挑战与推荐战力" },
     { key: "world", title: "行囊与离线" },
   ],
   fields: [
-    { key: "defenseConstant", label: "防御常数 k", kind: "number", group: "damage", required: true, min: 0.01, step: 0.1, default: 1, hint: "k 越大，同样的防御挡掉越多，战斗越久。", affects: "所有战斗的伤害；改动后装备战力会整体偏移，需要重新反推战力权重", warning: "改 k 后原来的四个战力权重不再代表真实实力。" },
+    { key: "defenseConstant", label: "防御常数 k", kind: "number", group: "damage", required: true, min: 0.01, step: 0.1, default: 1, hint: "系数越大，同样的防御削得越少。过小的系数会抬到这场防御的尺度。", affects: "所有战斗的伤害", warning: "系数小到不足防御的四分之一时，实际会按防御尺度计算。" },
     { key: "baseInterval", label: "基础出手间隔", kind: "number", group: "speed", required: true, min: 0.1, step: 0.1, precision: 2, unit: "秒", default: 1.5, hint: "玩家没有速度加成时多少秒出手一次。全局一个值，境界页只调速度。", affects: "出手间隔（与速度、最短间隔一起算）" },
     { key: "speedBase", label: "速度基数", kind: "number", group: "speed", required: true, min: 0.01, step: 10, default: 100, hint: "基数越大，速度越不容易缩短出手间隔。", affects: "出手间隔" },
     { key: "minInterval", label: "最短出手间隔", kind: "number", group: "speed", required: true, min: 0.01, step: 0.1, precision: 2, unit: "秒", default: 0.5, hint: "速度再高，出手间隔也不会短于这个值。", affects: "出手间隔下限" },

@@ -370,6 +370,10 @@ export const contentSkills = pgTable("content_skills", {
   castEveryAttacks: integer("cast_every_attacks").notNull().default(4),
   /** 自动技能伤害 = 当次普攻伤害 × damageMultBp / 10000（默认 10000 = 1.0×）。 */
   damageMultBp: integer("damage_mult_bp").notNull().default(10000),
+  /** 出手时附加的战斗效果。空 = 只有属性。 */
+  effects: jsonb("effects").$type<{ kind: "attack_up" | "defense_down" | "heal" | "shield"; valueBp: number; durationSeconds?: number }[] | null>(),
+  /** 流派。两门同流派同时运转触发共鸣。 */
+  school: text("school"),
   enabled: boolean("enabled").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid("updated_by"),
@@ -412,6 +416,8 @@ export type StageBoss = {
   artKey?: string;
   /** 首领规则的单关覆盖（只存改过的项，boss-rules.ts）。 */
   rules?: BossRuleOverride;
+  /** 这一关的战斗机制（皮厚 / 回血 / 开场猛攻 / 护盾）。 */
+  trial?: { kind: "plain" | "armor" | "regen" | "opener" | "ward"; hint: string; failTimeout: string; failDefeated: string };
   /** 自动属性模式下，哪几项保留手填值（其余按普通怪 × 倍率算）。 */
   statsCustom?: BossStatKey[];
 };
@@ -519,6 +525,8 @@ export const playerStates = pgTable("player_states", {
   /** 第四批：每日首领挑战总次数今天（按每日重置整点算）已经用了几次，和对应的日期（所有首领合计）。 */
   bossDailyCount: integer("boss_daily_count").notNull().default(0),
   bossDailyDay: text("boss_daily_day"),
+  /** 首局引导。老玩家迁移成已结束；新注册从看修为开始。 */
+  guide: jsonb("guide").$type<{ status: "active" | "done"; step: string; completed: string[] }>().notNull().default({ status: "active", step: "cultivate", completed: [] }),
 });
 
 export const playerItems = pgTable(
@@ -604,6 +612,64 @@ export const equipmentGrants = pgTable(
   ],
 );
 
+export type MailAttachment =
+  | { kind: "spirit_stone"; quantity: number }
+  | { kind: "item"; itemSlug: string; quantity: number };
+
+/** 飞剑传书模板。全服信只存这一行，玩家打开邮箱时再写 mail_deliveries。 */
+export const mailCampaigns = pgTable(
+  "mail_campaigns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    category: text("category").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    attachments: jsonb("attachments").$type<MailAttachment[]>().notNull().default([]),
+    audience: text("audience").notNull(),
+    registeredBefore: timestamp("registered_before", { withTimezone: true }),
+    expireAt: timestamp("expire_at", { withTimezone: true }).notNull(),
+    status: text("status").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    reason: text("reason").notNull(),
+    note: text("note"),
+    operator: text("operator"),
+    requestId: text("request_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("mail_campaigns_request_id").on(table.requestId), index("mail_campaigns_sent_idx").on(table.status, table.expireAt)],
+);
+
+export const mailTargets = pgTable(
+  "mail_targets",
+  {
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => mailCampaigns.id),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id),
+  },
+  (table) => [primaryKey({ columns: [table.campaignId, table.playerId] })],
+);
+
+export const mailDeliveries = pgTable(
+  "mail_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => mailCampaigns.id),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }).notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [unique("mail_deliveries_campaign_player").on(table.campaignId, table.playerId), index("mail_deliveries_player_idx").on(table.playerId, table.deliveredAt)],
+);
+
 export const playerSkills = pgTable(
   "player_skills",
   {
@@ -613,6 +679,8 @@ export const playerSkills = pgTable(
     skillSlug: text("skill_slug").notNull(),
     learnedAt: timestamp("learned_at", { withTimezone: true }).notNull().defaultNow(),
     level: integer("level").notNull().default(1),
+    /** 藏经阁：0 入门，1 小成，2 大成。 */
+    mastery: integer("mastery").notNull().default(0),
     runningSlot: text("running_slot"),
   },
   (table) => [
@@ -816,6 +884,24 @@ export const playerDongfuForge = pgTable(
     outputItemSlug: text("output_item_slug"),
   },
   (table) => [index("player_dongfu_forge_player_idx").on(table.playerId)],
+);
+
+/** 藏经阁研修。和炼丹共用队列长度；取消未完成的研修会退还技能书。 */
+export const playerDongfuScripture = pgTable(
+  "player_dongfu_scripture",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    skillSlug: text("skill_slug").notNull(),
+    books: integer("books").notNull(),
+    targetMastery: integer("target_mastery").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    readyAt: timestamp("ready_at", { withTimezone: true }).notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  },
+  (table) => [index("player_dongfu_scripture_player_idx").on(table.playerId)],
 );
 
 export const playerDongfuAlchemy = pgTable(

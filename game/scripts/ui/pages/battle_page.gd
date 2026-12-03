@@ -484,6 +484,9 @@ func open_stage(state: Dictionary, content: Dictionary, stage: Dictionary, gate:
 	_append_info("你（气血 %d）对阵 %s（气血 %d）" % [BagModel.shown(fight.player_max_hp), _boss_name, BagModel.shown(fight.boss_max_hp)])
 	if int(stage.get("recommendedPower", 0)) > 0:
 		_append_info("推荐战力 %d，我的战力 %d" % [int(stage.get("recommendedPower", 0)), int(state.get("power", 0))])
+	var trial: Variant = boss.get("trial", null)
+	if typeof(trial) == TYPE_DICTIONARY and not str((trial as Dictionary).get("hint", "")).is_empty():
+		_append_info(str((trial as Dictionary).get("hint", "")))
 	_append_feed("info", "限时 %d 秒" % int(limit))
 
 
@@ -945,9 +948,10 @@ func show_result(result: Dictionary, name_of: Callable) -> void:
 			return
 	_freeze_hud()
 	if _result_dim != null:
+		_result_dim.modulate.a = 0.35
 		_result_dim.visible = true
 	_result_panel.visible = true
-	_arena.visible = false
+	_arena.visible = true
 	_controls.visible = false
 
 

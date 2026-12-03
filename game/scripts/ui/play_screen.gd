@@ -86,7 +86,9 @@ var _skill_page: SkillPage
 var _fog_page
 var _combat_recovery_checked := false
 var _cave_page: CavePage
+const MAIL_BOX := preload("res://scripts/ui/mail_box.gd")
 var _offline_popup: OfflinePopup
+var _mail_box
 var _success_popup: BreakthroughSuccess
 var _pages: Dictionary = {}
 var _mock_tag: Label
@@ -113,6 +115,10 @@ var _update_gate_pending := false
 var _update_prompt_showing := false
 var _defer_offline_for_update := false
 var _account: Dictionary = {}
+var _guide: GuideOverlay
+var _guide_busy := false
+var _guide_pending := {}
+var _guide_auto_key := ""
 
 
 func _ready() -> void:
@@ -291,6 +297,7 @@ func _build_shell() -> void:
 	_bag_page.popup = _popup
 	_bag_page.action_requested.connect(_on_page_action)
 	_skill_page = SkillPage.new()
+	_skill_page.action_requested.connect(_on_skill_action)
 	_cave_page = CavePage.new()
 	_cave_page.fog_requested.connect(func() -> void: await _open_fog())
 	_cave_page.back_requested.connect(func() -> void: _show_page(PAGE_CULTIVATE))
@@ -327,6 +334,10 @@ func _build_shell() -> void:
 	_top_bar.breakthrough_pressed.connect(_on_center_pressed)
 	_tab_bar.z_index = Z_BARS
 	add_child(_tab_bar)
+	_guide = GuideOverlay.new()
+	_guide.z_index = Z_BARS + 1
+	_guide.requested.connect(_request_guide)
+	add_child(_guide)
 	# 特效层（掉落物飞进背包等跨页面的动画）：在页面和底栏之上、弹窗之下，不拦截点击。
 	_fx_layer = Control.new()
 	_fx_layer.name = "FxLayer"
@@ -383,6 +394,13 @@ func _build_shell() -> void:
 		_show_page(PAGE_CULTIVATE))
 	_success_popup.z_index = Z_POPUP
 	add_child(_success_popup)
+	_mail_box = MAIL_BOX.new()
+	_mail_box.z_index = Z_POPUP
+	_mail_box.player_state.connect(_on_mail_state)
+	_mail_box.mail_counts.connect(_on_mail_counts)
+	_mail_box.toast_line.connect(func(text: String) -> void: _toast.say(text))
+	add_child(_mail_box)
+	_top_bar.mail_pressed.connect(_open_mail)
 	_settings = SettingsView.new()
 	_settings.z_index = Z_POPUP
 	_settings.logout_confirmed.connect(logout)
@@ -390,8 +408,12 @@ func _build_shell() -> void:
 	_settings.locked_pressed.connect(func(feature: String) -> void: _toast.say_locked(feature, true))
 	# 致谢与版本叠在设置上面（通用弹层 open 时会 move_to_front），关掉回到设置
 	_settings.credits_requested.connect(func() -> void: CreditsView.show_credits(_popup))
-	_settings.closed.connect(func() -> void: _maybe_show_notice.call_deferred())
+	_settings.closed.connect(func() -> void:
+		_tab_bar.visible = _page != PAGE_BATTLE
+		_maybe_show_notice.call_deferred()
+		_sync_guide.call_deferred())
 	_settings.auto_decompose_changed.connect(_on_auto_decompose_changed)
+	_settings.replay_guide_requested.connect(_on_replay_guide)
 	add_child(_settings)
 	_salvage = SalvageDialog.new()
 	_salvage.z_index = Z_POPUP
@@ -470,6 +492,7 @@ func _show_page(page: String) -> void:
 	if page == PAGE_BAG:
 		_bag_page.mark_visible_seen()
 		_update_dots()
+	_sync_guide()
 
 
 func _on_logged_in() -> void:
@@ -486,6 +509,7 @@ func _on_logged_in() -> void:
 ## 点左上角头像：打开设置面板（账号、声音、版本、退出登录）。
 func open_settings() -> void:
 	_settings.open(settings_info())
+	_tab_bar.visible = false
 	if not _mock and not PlayerApi.token().is_empty():
 		_load_account()
 
@@ -542,6 +566,63 @@ func _on_manual_update_check() -> void:
 	_update_service.check_for_update(false)
 
 
+## 首局引导。卡片不盖住战斗和弹窗。走到对应页面时向服务器确认当前步，不改战斗结果。
+func _sync_guide() -> void:
+	if _guide == null:
+		return
+	var blocked := (_login != null and _login.visible) or (_settings != null and _settings.visible) or (_offline_popup != null and _offline_popup.visible) or (_popup != null and _popup.visible) or (_item_popup != null and _item_popup.visible) or (_success_popup != null and _success_popup.visible) or _break_open or _page == PAGE_BATTLE or _page == PAGE_FOG_BATTLE
+	_guide.sync(_state, blocked)
+	var page := PAGE_BREAKTHROUGH if _break_open else _page
+	var step := _guide.step()
+	if step != "" and NewbieGuide.page_completes(step, page):
+		var key := "%s>%s" % [step, page]
+		if _guide_auto_key != key:
+			_guide_auto_key = key
+			_request_guide("complete", step)
+	_guide.point_at(_guide_anchor(_guide.target()))
+
+
+func _guide_anchor(target: String) -> Vector2:
+	if target == "cultivation" and _top_bar != null:
+		var rect := _top_bar.get_global_rect()
+		return rect.position + Vector2(rect.size.x * 0.5, minf(rect.size.y, 220.0))
+	if target == "breakthrough" and _tab_bar != null and _tab_bar.center_button() != null:
+		return _tab_bar.center_button().get_global_rect().get_center()
+	if _tab_bar != null and target in ["adventure", "bag", "cave", "cultivate"]:
+		return _tab_bar.icon_center(target)
+	return Vector2.ZERO
+
+
+func _on_replay_guide() -> void:
+	if _mock:
+		_toast.say_neutral("演示模式不记录引导")
+		return
+	_settings.close()
+	_guide_auto_key = ""
+	_request_guide("replay", "")
+
+
+func _request_guide(op: String, step: String) -> void:
+	if _mock:
+		return
+	if _guide_busy:
+		_guide_pending = {"op": op, "step": step}
+		return
+	_guide_busy = true
+	var result := await _post("/api/v1/me/guide", {"op": op, "step": step})
+	_guide_busy = false
+	if int(result.get("code", 0)) != 200:
+		_guide_auto_key = ""
+		if _toast != null:
+			_toast.say(PlayerApi.error_message(result), false)
+	else:
+		_apply_action_state(result if result.has("state") else {"state": result})
+	if not _guide_pending.is_empty():
+		var next: Dictionary = _guide_pending
+		_guide_pending = {}
+		_request_guide(str(next.get("op", "")), str(next.get("step", "")))
+
+
 ## 退出登录：作废并清掉令牌和账号记录，停心跳、清空本账号的界面数据，回到登录页（可以登录别的账号）。
 func logout() -> void:
 	_navigation_epoch += 1
@@ -560,6 +641,9 @@ func logout() -> void:
 	_settings.close()
 	_state = {}
 	_account = {}
+	_guide_auto_key = ""
+	_guide_pending = {}
+	_sync_guide()
 	_offline_shown_id = ""
 	_selected_stage = ""
 	_selected_realm = ""
@@ -579,6 +663,30 @@ func logout() -> void:
 
 func session_id() -> int:
 	return _session
+
+
+func _open_mail() -> void:
+	if _mail_box == null:
+		return
+	if _mock:
+		_mail_box.open_demo()
+		return
+	await _mail_box.open_live()
+
+
+func _on_mail_state(state: Dictionary) -> void:
+	if state.is_empty():
+		return
+	_state = state
+	_render(false)
+
+
+func _on_mail_counts(mail: Dictionary) -> void:
+	if typeof(_state) != TYPE_DICTIONARY:
+		return
+	_state["mail"] = mail
+	if _top_bar != null:
+		_top_bar.bind(_state)
 
 
 ## 心跳：拉 /me/state，服务器按“距上次请求不超过在线窗口”判在线并结算击杀、掉落。
@@ -609,6 +717,11 @@ func _refresh_state() -> void:
 		return
 	_heartbeats += 1
 	_state = state
+	if CombatFlow.content_changed(state, _content):
+		var fresh := await PlayerApi.fetch_content()
+		if int(fresh.get("code", 0)) == 200:
+			_content = fresh
+			Catalog.apply(_content)
 	var wanted := heartbeat_seconds(state)
 	if not is_equal_approx(_timer.wait_time, wanted):
 		_timer.wait_time = wanted
@@ -646,6 +759,7 @@ func _render(feedback: bool = false) -> void:
 	_cave_page.bind(_state, _content)
 	_breakthrough_page.bind(_state, _content, next_name, _realm_after(BagModel.plain(breakthrough.get("nextSlug", null))))
 	_update_dots()
+	_sync_guide()
 
 
 ## 掉落物飞进底栏背包（float_drop/drop_fly + bag_pulse，README 3b/3c）：只在修炼页、只飞这次结算真的进了背包的物品
@@ -781,7 +895,7 @@ func _update_dots() -> void:
 	_tab_bar.set_full(PAGE_BAG, bag.is_full())  # 第五批 §17.5：满包时红点换 badge_full
 	var dongfu_view := CaveView.build(_state, _content)
 	var claimable: Dictionary = dongfu_view.get("claimable", {}) if typeof(dongfu_view.get("claimable", {})) == TYPE_DICTIONARY else {}
-	_tab_bar.set_dot(PAGE_CAVE, int(claimable.get("plots", 0)) + int(claimable.get("alchemy", 0)) > 0)
+	_tab_bar.set_dot(PAGE_CAVE, int(claimable.get("plots", 0)) + int(claimable.get("alchemy", 0)) + int(claimable.get("scripture", 0)) > 0)
 
 
 func _item_ids() -> Array:
@@ -838,6 +952,7 @@ func _on_offline_dismissed(_report_id: String) -> void:
 		_offline_popup.close_popup()
 	_home_page.set_offline_pending(_has_pending_offline())
 	_maybe_show_notice.call_deferred()
+	_sync_guide.call_deferred()
 
 
 ## 修炼页宝箱：把未 ack 的离线收益再弹出来（更新门控期间不抢）。
@@ -979,6 +1094,7 @@ func _open_breakthrough() -> void:
 		_page_before_break = _page
 	_break_open = true
 	_break_gen += 1
+	_sync_guide()
 	_breakthrough_page.hide_success_banner()
 	_break_layer.visible = true
 	_breakthrough_page.visible = true
@@ -1096,6 +1212,18 @@ func _on_dongfu_action(kind: String, payload: Dictionary) -> void:
 			path = "/api/v1/me/dongfu/alchemy/start"
 			body = {"recipeSlug": str(payload.get("recipeSlug", ""))}
 			ok_text = "开始炼丹"
+		"scripture_start":
+			path = "/api/v1/me/dongfu/scripture/start"
+			body = {"skillSlug": str(payload.get("skillSlug", ""))}
+			ok_text = "开始研修"
+		"scripture_cancel":
+			path = "/api/v1/me/dongfu/scripture/cancel"
+			body = {"jobId": str(payload.get("jobId", ""))}
+			ok_text = "已取消，技能书已退回"
+		"scripture_claim":
+			path = "/api/v1/me/dongfu/scripture/claim"
+			body = {"jobId": str(payload.get("jobId", ""))} if str(payload.get("jobId", "")) != "" else {}
+			ok_text = "研修完成"
 		"alchemy_trial":
 			path = "/api/v1/me/dongfu/alchemy/trial"
 			body = {
@@ -1215,6 +1343,21 @@ func _on_page_action(kind: String, ids: Array) -> void:
 			open_salvage()
 		"toast":
 			_toast.say_neutral(str(ids[0]) if not ids.is_empty() else "")
+
+
+func _on_skill_action(kind: String, slug: String) -> void:
+	if _busy or slug.is_empty():
+		return
+	_busy = true
+	var path := "/api/v1/me/skills/%s/%s" % [slug.uri_encode(), "run" if kind == "run" else "stop"]
+	var body := {"slot": "run_1"} if kind == "run" else {}
+	var result := await _post(path, body)
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	_toast.say("已运转" if kind == "run" else "已卸下")
+	_apply_action_state(result)
 
 
 func _item_action(item_id: String, action: String) -> void:
@@ -1563,6 +1706,10 @@ func _recover_timeline_battle() -> void:
 	if typeof(response.get("session")) != TYPE_DICTIONARY:
 		return
 	var session: Dictionary = response.session
+	if CombatFlow.should_resume(session):
+		_battle_page.open_session(session, _state, _content, true)
+		_show_page(PAGE_BATTLE)
+		return
 	_battle_page.open_session(session, _state, _content, false)
 	_show_page(PAGE_BATTLE)
 	_present_timeline_result(session)

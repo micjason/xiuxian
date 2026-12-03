@@ -80,6 +80,26 @@ describe("battle preview strike", () => {
     expect(resolveStrike(doc).numberText).toBe("演示");
   });
 
+  it("plays only the selected skill, not every projectile in the draft", () => {
+    const doc = sample();
+    const skillId = "22222222-2222-4222-8222-222222222222";
+    doc.skillClipId = skillId;
+    doc.clips[0]?.frames.push(frame("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6", "projectile", 100));
+    doc.clips.push({
+      id: skillId,
+      name: "技能·剑气",
+      frames: [
+        frame("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "projectile", 100),
+        frame("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "impact", 50),
+      ],
+    });
+    const playback = clientPlayback(doc);
+    expect(playback.actions.projectile.map((item) => item.clipId)).toEqual([skillId]);
+    expect(playback.actions.impact.map((item) => item.clipId)).toEqual([skillId]);
+    const plan = resolveStrike(doc);
+    expect(poseAt(doc, plan, plan.projectileStartMs ?? 0).projectileFrameId).toBe("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1");
+  });
+
   it("gives the game the visible body frames and leaves hidden frames out", () => {
     const playback = clientPlayback(sample());
     expect(playback.actions.idle).toHaveLength(1);

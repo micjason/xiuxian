@@ -23,6 +23,7 @@ import { tuningOf } from "./tuning.js";
 import { resolveSeedDrops, seedDropsOf } from "./seed-drops.js";
 import { QUALITY_TABLE, SLOT_KEYS, SLOT_TABLE } from "./catalog.js";
 import { skillSlotRulesOf } from "./skill-slots.js";
+import { comboHintOf } from "../combat/skill-resonance.js";
 import { expandBossStats, resolveBossRules } from "./boss-rules.js";
 import { chiefStageOf, withDerivedNextStage } from "./stage-order.js";
 import { canonicalNextSlug } from "./realm-factory.js";
@@ -199,6 +200,10 @@ export async function loadDraftSnapshot(db: Db | Tx): Promise<ContentSnapshot> {
       speed: row.speed,
       cultivateBonusBp: row.cultivateBonusBp,
       rank: row.rank,
+      description: row.description,
+      school: row.school ?? null,
+      comboHint: comboHintOf(row.school),
+      effects: row.effects ?? [],
       requiredRealmOrder: row.requiredRealmOrder,
       prerequisiteSkillSlugs: row.prerequisiteSkillSlugs ?? [],
       fxType: row.fxType ?? null,
@@ -218,7 +223,20 @@ export async function loadCurrentWorld(db: Db | Tx): Promise<(ContentSnapshot & 
   if (live.realms.length === 0) {
     return null;
   }
-  return { ...live, version: 0 };
+  const [current] = await db.select().from(contentCurrent).where(eq(contentCurrent.id, 1)).limit(1);
+  return { ...live, version: current?.version ?? 0 };
+}
+
+/** 配置保存后把内容版本加一。心跳拿这个数字决定要不要重拉 /content/current。 */
+export async function bumpContentVersion(db: Db | Tx): Promise<number> {
+  const [current] = await db.select().from(contentCurrent).where(eq(contentCurrent.id, 1)).limit(1);
+  const version = (current?.version ?? 0) + 1;
+  if (current) {
+    await db.update(contentCurrent).set({ version }).where(eq(contentCurrent.id, 1));
+  } else {
+    await db.insert(contentCurrent).values({ id: 1, version });
+  }
+  return version;
 }
 
 /** 写入可选内容快照到 content_versions（历史/种子用）。开发阶段玩家不读这里；后台「内容体检」页也不再要求点发布。 */

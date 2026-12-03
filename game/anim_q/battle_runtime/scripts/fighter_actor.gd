@@ -13,6 +13,7 @@ var pause_left := 0.0
 var base_scale := 1.0
 var facing := 1.0
 var home := Vector2.ZERO
+var art_key := ""
 
 func setup(hero: bool, feet: Vector2, display_height: float) -> void:
 	is_hero = hero
@@ -35,15 +36,42 @@ func setup(hero: bool, feet: Vector2, display_height: float) -> void:
 		# One settled pose, NOT a slowed walk cycle.
 		sprite.sprite_frames.add_frame("idle", load(ROOT + "技能施放/00.png"))
 	else:
-		var texture: Texture2D = load("res://assets/art/q/sprites/boss_bear.png")
-		base_scale = display_height / 678.0
-		sprite.offset = Vector2(-263, -693)
-		for action in ["idle", "普通攻击", "技能攻击", "技能施放", "受击", "倒地", "胜利"]:
-			sprite.sprite_frames.add_animation(action)
-			sprite.sprite_frames.add_frame(action, texture)
+		_paint_enemy(_enemy_texture(art_key))
 	add_child(sprite)
 	command("idle")
 	advance(0.0)
+
+func set_art_key(next: String) -> void:
+	if is_hero or next == art_key:
+		return
+	art_key = next
+	if sprite == null:
+		return
+	_paint_enemy(_enemy_texture(art_key))
+	command("idle")
+
+func _enemy_texture(key: String) -> Texture2D:
+	var names: Array[String] = []
+	if key != "":
+		names.append(key)
+		if not key.begins_with("boss_"):
+			names.append("boss_" + key)
+	names.append("boss_bear")
+	for name in names:
+		var path := "res://assets/art/q/sprites/%s.png" % name
+		if ResourceLoader.exists(path):
+			return load(path)
+	return load("res://assets/art/q/sprites/boss_bear.png")
+
+func _paint_enemy(texture: Texture2D) -> void:
+	base_scale = 300.0 / 678.0
+	sprite.offset = Vector2(-263, -693)
+	for action in ["idle", "普通攻击", "技能攻击", "技能施放", "受击", "倒地", "胜利"]:
+		if not sprite.sprite_frames.has_animation(action):
+			sprite.sprite_frames.add_animation(action)
+		while sprite.sprite_frames.get_frame_count(action) > 0:
+			sprite.sprite_frames.remove_frame(action, 0)
+		sprite.sprite_frames.add_frame(action, texture)
 
 func reset_fighter() -> void:
 	velocity = Vector2.ZERO

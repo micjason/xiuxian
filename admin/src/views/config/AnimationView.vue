@@ -10,6 +10,7 @@
       <span class="spacer"></span>
       <el-tag :type="dirty ? 'warning' : everSaved ? 'success' : 'info'" effect="plain">{{ statusText }}</el-tag>
       <el-button type="primary" :disabled="!dirty || saving || !loaded" :loading="saving" data-testid="save-draft" @click="saveDraft">保存草稿</el-button>
+      <el-button :disabled="saving || !loaded" :loading="publishing" data-testid="publish-actors" @click="publishActors">发布到游戏</el-button>
     </header>
 
     <el-alert class="banner" type="info" :closable="false" show-icon :title="banner" />
@@ -124,6 +125,24 @@
             <el-switch v-model="strikeLoop" active-text="循环" />
           </div>
           <p class="hint">对齐到「{{ currentEventLabel }}」</p>
+          <div>
+            <p class="hint">人物</p>
+            <el-select filterable :model-value="doc.characterClipId ?? ''" placeholder="选一套人物" @change="pickCharacter">
+              <el-option v-for="clip in characterChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+            </el-select>
+          </div>
+          <div>
+            <p class="hint">技能</p>
+            <el-select filterable :model-value="doc.skillClipId ?? ''" placeholder="选一套技能" @change="pickSkill">
+              <el-option v-for="clip in skillChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+            </el-select>
+          </div>
+          <div>
+            <p class="hint">Boss</p>
+            <el-select filterable :model-value="doc.opponentClipId ?? ''" placeholder="选一只 Boss" @change="pickBoss">
+              <el-option v-for="clip in bossChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+            </el-select>
+          </div>
           <div>
             <p class="hint">谁出招</p>
             <el-radio-group v-model="doc.attackerSide" class="stack">
@@ -341,6 +360,7 @@ const everSaved = ref(false);
 const loaded = ref(false);
 const loadError = ref("");
 const saving = ref(false);
+const publishing = ref(false);
 const saveError = ref("");
 const selectedClipId = ref("");
 const selectedFrameIds = ref<string[]>([]);
@@ -395,11 +415,26 @@ const statusText = computed(() => {
   return "草稿已保存";
 });
 const banner = computed(() => {
-  const base = "只在后台看表现，不会改到线上。游戏端还没读取这份动画。";
+  const base = "草稿只在后台看。点「发布到游戏」后，正式战斗才按内容版本里的演员播放。";
   return mode.value === "preview" ? `${base}演示数字只看位置和出现时机，不是真实伤害。` : `${base}隐藏不会删掉这一帧，还可以再显示。`;
 });
 const selectedClip = computed(() => doc.value.clips.find((clip) => clip.id === selectedClipId.value) ?? null);
 const characterName = computed(() => clipById(doc.value, doc.value.characterClipId)?.name ?? "");
+const characterChoices = computed(() =>
+  doc.value.clips.filter(
+    (clip) =>
+      clip.name.startsWith("人物·") ||
+      (!clip.name.startsWith("Boss·") &&
+        !clip.name.startsWith("技能·") &&
+        clip.frames.some((frame) => frame.action === "idle" || frame.action === "attack")),
+  ),
+);
+const bossChoices = computed(() => doc.value.clips.filter((clip) => clip.name.startsWith("Boss·")));
+const skillChoices = computed(() =>
+  doc.value.clips.filter(
+    (clip) => clip.name.startsWith("技能·") || clip.frames.some((frame) => frame.action === "projectile" || frame.action === "impact"),
+  ),
+);
 const playable = computed(() => {
   const clip = selectedClip.value;
   if (!clip) return [] as { frame: PreviewFrame; index: number }[];
@@ -499,6 +534,21 @@ function selectClip(id: string): void {
   loop.value = false;
   slider.value = 0;
   playing.value = false;
+}
+
+function pickCharacter(id: string): void {
+  doc.value.characterClipId = id;
+  restartStrike();
+}
+
+function pickSkill(id: string): void {
+  doc.value.skillClipId = id;
+  restartStrike();
+}
+
+function pickBoss(id: string): void {
+  doc.value.opponentClipId = id;
+  restartStrike();
 }
 
 function setCharacter(id: string): void {
@@ -804,6 +854,22 @@ async function saveDraft(): Promise<boolean> {
     return false;
   } finally {
     saving.value = false;
+  }
+}
+
+async function publishActors(): Promise<void> {
+  if (dirty.value) {
+    const ok = await saveDraft();
+    if (!ok) return;
+  }
+  publishing.value = true;
+  try {
+    const saved = await api<{ version: number }>("/admin/battle-preview/publish", { method: "POST" });
+    ElMessage.success(`已写入内容版本 ${saved.version}。游戏按演员 id 播放，不再读草稿。`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "发布失败");
+  } finally {
+    publishing.value = false;
   }
 }
 
@@ -1368,6 +1434,9 @@ onUnmounted(() => {
   flex-direction: row;
   gap: 12px;
   margin-top: 8px;
+}
+.preview-side .el-select {
+  width: 100%;
 }
 .preview-side {
   width: 420px;

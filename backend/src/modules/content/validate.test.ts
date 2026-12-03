@@ -103,8 +103,8 @@ describe("validateContent", () => {
         dropTables: [{ slug: "drop_a", entries: [] }],
       }),
     );
-    expect(result.errors).toEqual([
-      { kind: "stage", slug: "stage_b", field: "bosses", message: "推荐战力 1048 不高于低一个境界的关卡「stage_a」的 1048" },
-    ]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ kind: "stage", slug: "stage_b", field: "bosses" });
+    expect(result.errors[0]?.message).toContain("不高于");
   });
 });

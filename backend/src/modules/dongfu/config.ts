@@ -22,6 +22,8 @@ export type DongfuRecipeCost = { itemSlug: string; count: number };
 
 export type DongfuPillEffect = {
   cultivationGain?: number;
+  /** 按当前境界突破消耗的万分比加修为。 */
+  cultivationGainBp?: number;
   buffStat?: string;
   buffBp?: number;
   durationSeconds?: number;
@@ -299,11 +301,11 @@ export const DEFAULT_FORGE: DongfuForgeConfig = {
         { itemSlug: "puppet_stone", count: 4 },
       ],
       outputByQuality: {
-        white: "gear_major1_weapon_white",
-        green: "gear_major1_weapon_green",
-        blue: "gear_major1_weapon_blue",
-        purple: "gear_major1_weapon_purple",
-        orange: "gear_major1_weapon_orange",
+        white: "gear_qi_weapon_white",
+        green: "gear_qi_weapon_green",
+        blue: "gear_qi_weapon_blue",
+        purple: "gear_qi_weapon_purple",
+        orange: "gear_qi_weapon_orange",
       },
     },
     {
@@ -316,11 +318,11 @@ export const DEFAULT_FORGE: DongfuForgeConfig = {
         { itemSlug: "herb_lingcao", count: 4 },
       ],
       outputByQuality: {
-        white: "gear_major1_clothes_white",
-        green: "gear_major1_clothes_green",
-        blue: "gear_major1_clothes_blue",
-        purple: "gear_major1_clothes_purple",
-        orange: "gear_major1_clothes_orange",
+        white: "gear_qi_clothes_white",
+        green: "gear_qi_clothes_green",
+        blue: "gear_qi_clothes_blue",
+        purple: "gear_qi_clothes_purple",
+        orange: "gear_qi_clothes_orange",
       },
     },
     {
@@ -333,11 +335,28 @@ export const DEFAULT_FORGE: DongfuForgeConfig = {
         { itemSlug: "herb_qingxin", count: 3 },
       ],
       outputByQuality: {
-        white: "gear_major1_accessory_white",
-        green: "gear_major1_accessory_green",
-        blue: "gear_major1_accessory_blue",
-        purple: "gear_major1_accessory_purple",
-        orange: "gear_major1_accessory_orange",
+        white: "gear_qi_accessory_white",
+        green: "gear_qi_accessory_green",
+        blue: "gear_qi_accessory_blue",
+        purple: "gear_qi_accessory_purple",
+        orange: "gear_qi_accessory_orange",
+      },
+    },
+    {
+      blueprintSlug: "bp_weapon_zhuji",
+      displayName: "筑基兵图纸",
+      slot: "weapon",
+      craftSeconds: 7200,
+      costs: [
+        { itemSlug: "wood_lingmu", count: 20 },
+        { itemSlug: "puppet_stone", count: 12 },
+      ],
+      outputByQuality: {
+        white: "gear_foundation_weapon_white",
+        green: "gear_foundation_weapon_green",
+        blue: "gear_foundation_weapon_blue",
+        purple: "gear_foundation_weapon_purple",
+        orange: "gear_foundation_weapon_orange",
       },
     },
   ],
@@ -353,10 +372,12 @@ export const DEFAULT_DONGFU: DongfuConfig = {
   startingSeeds: [
     { itemSlug: "seed_lingcao", quantity: 120 },
     { itemSlug: "seed_qingxin", quantity: 60 },
+    { itemSlug: "seed_ninglu", quantity: 4 },
   ],
   seedOffers: [
     { seedSlug: "seed_lingcao", spiritStones: 1, quantity: 5 },
     { seedSlug: "seed_qingxin", spiritStones: 1, quantity: 3 },
+    { seedSlug: "seed_ninglu", spiritStones: 8, quantity: 2 },
   ],
   gardenReducePercent: 5,
   alchemyReducePercent: 5,
@@ -389,6 +410,7 @@ export const DEFAULT_DONGFU: DongfuConfig = {
   seeds: [
     { seedSlug: "seed_lingcao", herbSlug: "herb_lingcao", growSeconds: 5 },
     { seedSlug: "seed_qingxin", herbSlug: "herb_qingxin", growSeconds: 8 },
+    { seedSlug: "seed_ninglu", herbSlug: "herb_ninglu", growSeconds: 21600 },
   ],
   recipes: [
     {
@@ -400,7 +422,7 @@ export const DEFAULT_DONGFU: DongfuConfig = {
       discoverMode: "starter",
       usageTag: "cultivate",
       costs: [{ itemSlug: "herb_lingcao", count: 2 }],
-      effect: { cultivationGain: 100 },
+      effect: { cultivationGainBp: 500 },
     },
     {
       recipeSlug: "pill_atk_temp",
@@ -423,6 +445,17 @@ export const DEFAULT_DONGFU: DongfuConfig = {
       usageTag: "def",
       costs: [{ itemSlug: "herb_qingxin", count: 2 }],
       effect: { buffStat: "defense", buffBp: 1000, durationSeconds: 300 },
+    },
+    {
+      recipeSlug: "pill_ninglu",
+      outputItemSlug: "pill_ninglu",
+      outputQty: 1,
+      craftSeconds: 1200,
+      spiritStones: 8,
+      discoverMode: "starter",
+      usageTag: "cultivate",
+      costs: [{ itemSlug: "herb_ninglu", count: 2 }],
+      effect: { cultivationGainBp: 2000 },
     },
     {
       recipeSlug: "pill_break_barrier",
@@ -582,6 +615,9 @@ function parseEffect(raw: unknown, label: string): DongfuPillEffect | undefined 
   if (input.cultivationGain !== undefined && input.cultivationGain !== null && input.cultivationGain !== "") {
     out.cultivationGain = intInRange(input.cultivationGain, `${label}修为获得`, 1, 1_000_000_000);
   }
+  if (input.cultivationGainBp !== undefined && input.cultivationGainBp !== null && input.cultivationGainBp !== "") {
+    out.cultivationGainBp = intInRange(input.cultivationGainBp, `${label}修为万分比`, 1, 10000);
+  }
   if (input.buffStat !== undefined && input.buffStat !== null && input.buffStat !== "") {
     if (typeof input.buffStat !== "string" || !BUFF_STATS.has(input.buffStat)) {
       throw new AppError("INVALID_INPUT", `${label}临时属性只能是 attack 或 defense`);
@@ -590,10 +626,11 @@ function parseEffect(raw: unknown, label: string): DongfuPillEffect | undefined 
     out.buffBp = intInRange(input.buffBp, `${label}临时属性万分比`, 1, 100_000);
     out.durationSeconds = intInRange(input.durationSeconds, `${label}临时属性时长`, 1, 86_400);
   }
-  if (out.cultivationGain === undefined && out.buffStat === undefined) {
+  const grantsCultivation = out.cultivationGain !== undefined || out.cultivationGainBp !== undefined;
+  if (!grantsCultivation && out.buffStat === undefined) {
     throw new AppError("INVALID_INPUT", `${label}效果至少要填修为获得或临时属性`);
   }
-  if (out.cultivationGain !== undefined && out.buffStat !== undefined) {
+  if (grantsCultivation && out.buffStat !== undefined) {
     throw new AppError("INVALID_INPUT", `${label}效果不能同时填修为获得和临时属性`);
   }
   return out;

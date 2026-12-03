@@ -180,7 +180,9 @@ static func build(state: Dictionary, content: Dictionary, now_unix: float = -1.0
 		"claimable": {
 			"plots": int(claimable.get("plots", 0)),
 			"alchemy": int(claimable.get("alchemy", 0)),
+			"scripture": int(claimable.get("scripture", 0)),
 		},
+		"scripture": data.get("scripture", {}) if typeof(data.get("scripture", null)) == TYPE_DICTIONARY else {},
 		"cards": _cards(true, claimable, plots, alchemy, upgrades, data.get("arrayDaily", {}), data.get("puppet", {}), data.get("forge", {})),
 		"plots": plots,
 		"alchemy": alchemy,

@@ -5,7 +5,7 @@ import type { Db } from "../operations/record.js";
 import { tryBreakthrough } from "../player/service.js";
 import { loadCurrentWorld } from "../content/snapshot.js";
 import { setWaveRandom } from "./waves.js";
-import { ackOfflineReport, advanceRealm, challengeStage, breakthroughItem, decomposeItem, decomposeItems, enhanceItem, equipItem, readState, runSkill, setAutoDecompose, setIdleStage, stopSkill, unequipItem, unequipSlot, useItem, withIdempotency } from "./actions.js";
+import { ackOfflineReport, advanceRealm, challengeStage, breakthroughItem, decomposeItem, decomposeItems, enhanceItem, equipItem, readState, runSkill, setAutoDecompose, setGuide, setIdleStage, stopSkill, unequipItem, unequipSlot, useItem, withIdempotency } from "./actions.js";
 
 type RandomInt = (min: number, max: number) => number;
 
@@ -115,6 +115,20 @@ export async function registerLoopRoutes(
     const params = request.params as { itemId: string };
     return withIdempotency(deps.db, playerId, idempotencyKey(request.headers["idempotency-key"]), "breakthrough", deps.now(), (tx, world) =>
       breakthroughItem(tx, world, playerId, params.itemId, deps.now()),
+    );
+  });
+
+  app.post("/me/guide", async (request) => {
+    const playerId = request.actor!.actorId;
+    const body = (request.body ?? {}) as { op?: unknown; step?: unknown };
+    if (body.op !== "complete" && body.op !== "skip" && body.op !== "replay") {
+      throw new AppError("INVALID_INPUT", "请选择完成、跳过或再看一次");
+    }
+    if (body.step !== undefined && typeof body.step !== "string") {
+      throw new AppError("INVALID_INPUT", "引导步骤不正确");
+    }
+    return withIdempotency(deps.db, playerId, idempotencyKey(request.headers["idempotency-key"]), "guide", deps.now(), (tx, world) =>
+      setGuide(tx, world, playerId, body, deps.now()),
     );
   });
 

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ce8cb00009003"
-path="res://.godot/imported/fx_success_flash.png-e8cb00009003cbc3.ctex"
+uid="uid://diqogm51plib8"
+path="res://.godot/imported/fx_success_flash.png-e8cb00009003cbc3e3141b5bd0e63775.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://anim_q/dongfu/enhance_array/fx/fx_success_flash.png"
-dest_files=["res://.godot/imported/fx_success_flash.png-e8cb00009003cbc3.ctex"]
+dest_files=["res://.godot/imported/fx_success_flash.png-e8cb00009003cbc3e3141b5bd0e63775.ctex"]
 
 [params]
 
@@ -27,7 +27,13 @@ mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
-process/fix_to_srgb=false
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0

@@ -3,6 +3,7 @@ import argon2 from "argon2";
 import { eq } from "drizzle-orm";
 import { withTransaction } from "../../db/tx.js";
 import { admins, contentGlobals, contentRealms, playerStates, players, sessions } from "../../db/schema.js";
+import { ACTIVE_GUIDE } from "../loop/guide.js";
 import { AppError } from "../../shared/errors.js";
 import { writeOperation, type Db } from "../operations/record.js";
 import { initializeProgress } from "../loop/actions.js";
@@ -76,6 +77,7 @@ export async function registerPlayer(
         cultivation: 0,
         realmSlug: start.slug,
         lastSettledAt: input.now,
+        guide: ACTIVE_GUIDE,
       });
       await initializeProgress(tx, player.id, input.now);
       const token = await issueSession(tx, "player", player.id, input.now);

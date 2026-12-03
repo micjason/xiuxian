@@ -83,32 +83,32 @@ describe("装备配置: regeneration keeps what the admin changed", () => {
   it("renaming / multiplier survive a regeneration, untouched pieces follow the defaults, reset restores everything", async () => {
     await withDb(async (db) => {
       await applyPrototypeV12(db);
-      const before = (await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_blue")))[0]!;
-      await updateGearPiece(db, "gear_major1_weapon_blue", { displayName: "青锋剑", dropMult: 0.5, iconKey: "gear_foundation_weapon" }, null);
+      const before = (await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_blue")))[0]!;
+      await updateGearPiece(db, "gear_qi_weapon_blue", { displayName: "青锋剑", dropMult: 0.5, iconKey: "gear_foundation_weapon" }, null);
 
       await saveGearParams(db, { gearBudgetRatio: 0.6 }, null);
-      const after = (await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_blue")))[0]!;
+      const after = (await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_blue")))[0]!;
       expect(after.attack).toBeGreaterThan(before.attack);
       expect(after).toMatchObject({ displayName: "青锋剑", nameCustom: true, dropMult: 0.5, iconKey: "gear_foundation_weapon", description: before.description });
 
       // 没改过的名称跟着默认走（例如大境界改名后）
-      await db.update(contentItems).set({ displayName: "旧名字" }).where(eq(contentItems.slug, "gear_major1_weapon_green"));
+      await db.update(contentItems).set({ displayName: "旧名字" }).where(eq(contentItems.slug, "gear_qi_weapon_green"));
       await syncGear(db, null);
-      expect((await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_green")))[0]!.displayName).toBe("炼气·绿·武器");
+      expect((await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_green")))[0]!.displayName).toBe("炼气·绿·武器");
 
-      const listed = (await listGear(db)).majors[0]!.pieces.find((piece) => piece.id === "gear_major1_weapon_blue")!;
+      const listed = (await listGear(db)).majors[0]!.pieces.find((piece) => piece.id === "gear_qi_weapon_blue")!;
       expect(listed).toMatchObject({ displayName: "青锋剑", defaultName: "炼气·蓝·武器", nameCustom: true, dropMult: 0.5 });
 
       // 名称填回默认名 = 恢复默认
-      await updateGearPiece(db, "gear_major1_weapon_blue", { displayName: "炼气·蓝·武器" }, null);
-      expect((await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_blue")))[0]!.nameCustom).toBe(false);
-      await resetGearPiece(db, "gear_major1_weapon_blue", null);
-      expect((await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_blue")))[0]).toMatchObject({ dropMult: 1, iconKey: "", nameCustom: false });
-      await expect(updateGearPiece(db, "gear_major1_weapon_blue", { dropMult: -1 }, null)).rejects.toThrow("掉率倍数");
+      await updateGearPiece(db, "gear_qi_weapon_blue", { displayName: "炼气·蓝·武器" }, null);
+      expect((await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_blue")))[0]!.nameCustom).toBe(false);
+      await resetGearPiece(db, "gear_qi_weapon_blue", null);
+      expect((await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_blue")))[0]).toMatchObject({ dropMult: 1, iconKey: "", nameCustom: false });
+      await expect(updateGearPiece(db, "gear_qi_weapon_blue", { dropMult: -1 }, null)).rejects.toThrow("掉率倍数");
 
       // 快照里带上掉率倍数和图标，客户端能拿到
-      await updateGearPiece(db, "gear_major1_weapon_blue", { dropMult: 2, iconKey: "gear_core_weapon" }, null);
-      const item = (await loadDraftSnapshot(db)).items.find((row) => row.slug === "gear_major1_weapon_blue");
+      await updateGearPiece(db, "gear_qi_weapon_blue", { dropMult: 2, iconKey: "gear_core_weapon" }, null);
+      const item = (await loadDraftSnapshot(db)).items.find((row) => row.slug === "gear_qi_weapon_blue");
       expect(item).toMatchObject({ dropMult: 2, iconKey: "gear_core_weapon" });
     });
   });

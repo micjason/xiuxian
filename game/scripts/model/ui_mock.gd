@@ -277,6 +277,32 @@ static func handle(path: String, body: Dictionary, state: Dictionary, content: D
 	elif parts.size() >= 3 and parts[0] == "stages" and parts[2] == "challenge":
 		result["battle"] = _fake_battle(state)
 		result["drops"] = [{"itemSlug": "herb"}] if bool(result.battle.win) else []
+	elif parts.size() >= 3 and parts[0] == "skills":
+		var skill_slug := String(parts[1])
+		var skills: Array = state.get("skills", [])
+		var found := {}
+		for row in skills:
+			if typeof(row) == TYPE_DICTIONARY and str((row as Dictionary).get("skillSlug", "")) == skill_slug:
+				found = row
+		if found.is_empty():
+			return {"code": 400, "error": {"message": "还没学会这门技能"}}
+		if String(parts[2]) == "stop":
+			found["runningSlot"] = null
+		else:
+			var used := {}
+			for row in skills:
+				var slot := str((row as Dictionary).get("runningSlot", ""))
+				if slot.begins_with("run_"):
+					used[slot] = true
+			var free := ""
+			for index in range(1, 7):
+				var slot_name := "run_%d" % index
+				if not used.has(slot_name) or str(found.get("runningSlot", "")) == slot_name:
+					free = slot_name
+					break
+			if free.is_empty():
+				return {"code": 400, "error": {"message": "技能栏位已满"}}
+			found["runningSlot"] = free
 	elif parts[0] == "breakthrough":
 		var breakthrough: Dictionary = state.get("breakthrough", {})
 		var cost := float(breakthrough.get("cost", 0))

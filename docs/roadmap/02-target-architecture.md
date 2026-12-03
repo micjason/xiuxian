@@ -556,7 +556,7 @@ game/
 
 后台「战斗动画」页可以上传视频或 PNG、整理胶片，并在竖屏框里看一次普通一击。这一页只看表现。
 
-草稿只写 `battle_preview_drafts` 和帧目录 `BATTLE_PREVIEW_DIR`（默认 `backend/var/battle-preview-drafts`）。不写 `animation_packs`、内容草稿、`content_versions` 或玩家进度。页面上没有发布、上线或同步到游戏。游戏客户端不读这张表。
+草稿只写 `battle_preview_drafts` 和帧目录 `BATTLE_PREVIEW_DIR`（默认 `backend/var/battle-preview-drafts`）。不写 `animation_packs`、内容草稿、`content_versions` 或玩家进度。页面上没有发布、上线或同步到游戏。游戏客户端正式战斗读内容版本里已发布的演员，不把这张草稿表当线上来源。
 
 其它内容配置在开发阶段仍是保存后即当前生效内容。战斗预览是单独的例外，避免把看表现误写成线上动画。
 

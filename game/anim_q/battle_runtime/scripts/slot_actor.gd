@@ -65,6 +65,10 @@ func _layout() -> void:
 	position = Vector2(arena.size.x * (0.25 if actor_side == "player" else 0.75), arena.size.y * 0.66)
 	_update_anchor()
 
+func set_art_key(key: String) -> void:
+	if fighter != null and fighter.has_method("set_art_key"):
+		fighter.call("set_art_key", key)
+
 func body_rect() -> Rect2:
 	var height := (280.0 if actor_side == "player" else 300.0) * _factor
 	return Rect2(position - Vector2(height * 0.40, height), Vector2(height * 0.80, height))

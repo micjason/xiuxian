@@ -1,6 +1,6 @@
 class_name CavePage
 extends Control
-## 洞府大改：总览四入口（傀儡/药园/炼丹/炼器）；无阵法、无洞府强化入口。
+## 洞府总览：傀儡、药园、炼丹、炼器、阵法、迷雾。强化走背包。
 ## 药园/炼丹/炼器本页下方点选种子或材料，不弹背包。
 ## 灰盒验证期：纯色底板，无精画背景/地标/水火特效。
 ## 数据来自 CaveView.build；写操作发 action_requested。服务器权威结算。
@@ -16,7 +16,8 @@ const MODE_GARDEN := "garden"
 const MODE_ALCHEMY := "alchemy"
 const MODE_FORGE := "forge"
 const MODE_ENHANCE := "enhance"  # 保留代码路径但不从总览进入
-const MODE_ARRAY := "array"  # 本期不做入口
+const MODE_ARRAY := "array"
+const MODE_SCRIPTURE := "scripture"
 
 ## 页面区相对画布原点：洞府页顶栏为紧凑态（无修为条），约 y=160；左 24 为 PAGE_MARGIN。
 const ORIGIN := Vector2(24, 160)
@@ -26,14 +27,14 @@ const SAFE_TOP := 250.0
 const SAFE_BOTTOM := 2124.0
 const OVERLAY_DIM := Color(0.05, 0.03, 0.02, 0.62)
 
-# L0 热区：四入口大按钮（竖屏可读）
-const HS_PUPPET := Rect2(48, 520, 984, 200)
-const HS_GARDEN := Rect2(48, 760, 984, 200)
-const HS_ALCHEMY := Rect2(48, 1000, 984, 200)
-const HS_FORGE := Rect2(48, 1240, 984, 200)
-const HS_FOG := Rect2(48, 1480, 984, 200)
-const HS_ENHANCE := Rect2(48, 2200, 10, 10)  # 隐藏
-const HS_ARRAY := Rect2(48, 2210, 10, 10)  # 隐藏
+# L0 热区：六入口，都落在底栏上面。
+const HS_PUPPET := Rect2(48, 516, 984, 148)
+const HS_GARDEN := Rect2(48, 676, 984, 148)
+const HS_ALCHEMY := Rect2(48, 836, 984, 148)
+const HS_FORGE := Rect2(48, 996, 984, 148)
+const HS_ARRAY := Rect2(48, 1156, 984, 148)
+const HS_FOG := Rect2(48, 1316, 984, 148)
+const HS_ENHANCE := Rect2(48, 2200, 10, 10)  # 强化走背包，总览不放按钮
 const HS_STONE := Rect2(40, 118, 300, 88)
 const HS_WOOD := Rect2(370, 118, 300, 88)
 const HS_SERVANT := Rect2(700, 118, 340, 88)
@@ -275,6 +276,8 @@ func _render() -> void:
 			_render_alchemy()
 		MODE_FORGE:
 			_render_forge()
+		MODE_SCRIPTURE:
+			_render_scripture()
 		MODE_ENHANCE:
 			_render_enhance()
 		MODE_ARRAY:
@@ -461,7 +464,9 @@ func _render_overview() -> void:
 	_bg("dongfu_l0")
 	_render_resource_pills()
 	_chip("洞府 · 总览", Rect2(48, 280, 600, 72), "HubTitle")
-	_chip("本期无阵法 · 强化请走行囊", Rect2(48, 360, 700, 56), "HubNote")
+	var scripture: Dictionary = _view.get("scripture", {}) if typeof(_view.get("scripture", null)) == TYPE_DICTIONARY else {}
+	var ready := int(scripture.get("claimable", 0))
+	_hotspot("Enter_scripture", Rect2(48, 360, 984, 140), func() -> void: _enter_facility("scripture"), "藏经阁\n%s" % ("有研修可领取" if ready > 0 else "用重复技能书研修已会功法"), "o")
 	var cards: Dictionary = {}
 	for row in _view.get("cards", []):
 		if typeof(row) == TYPE_DICTIONARY:
@@ -470,6 +475,7 @@ func _render_overview() -> void:
 	_hub_entry("garden", HS_GARDEN, cards.get("garden", {"name": "药园", "subtitle": "点种收菜"}))
 	_hub_entry("alchemy", HS_ALCHEMY, cards.get("alchemy", {"name": "炼丹", "subtitle": "摸索复炼"}))
 	_hub_entry("forge", HS_FORGE, cards.get("forge", {"name": "炼器", "subtitle": "图纸造装"}))
+	_array_hub_entry()
 	# 迷雾是独立玩法，不经过设施开放检查。
 	_hotspot("Enter_fog", HS_FOG, func() -> void: fog_requested.emit(), "迷雾秘境\n探索问心谷", "o")
 
@@ -611,6 +617,69 @@ func _shift_allocation(key: String, delta: int) -> void:
 	action_requested.emit("dongfu_allocate", {"garden": garden, "alchemy": alchemy})
 
 
+func _render_scripture() -> void:
+	_bg()
+	_hotspot("Back_scripture", HS_BACK, _on_back, "返回", "g")
+	var scripture: Dictionary = _view.get("scripture", {}) if typeof(_view.get("scripture", null)) == TYPE_DICTIONARY else {}
+	var skills: Array = scripture.get("skills", []) if typeof(scripture.get("skills", null)) == TYPE_ARRAY else []
+	var scroll := ScrollContainer.new()
+	scroll.name = "ScriptureScroll"
+	var local := _design_rect(Rect2(36, 380, 1008, 1560))
+	scroll.position = local.position
+	scroll.size = local.size
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_stage.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 16)
+	box.custom_minimum_size.x = local.size.x - 8
+	scroll.add_child(box)
+	box.add_child(UiKit.label("队列 %d/%d，和炼丹共用" % [int(scripture.get("open", 0)), maxi(int(scripture.get("queueLength", 1)), 1)], 32, UiTokens.TEXT))
+	if skills.is_empty():
+		box.add_child(UiKit.wrap_label("先学会一门功法。重复的技能书可以在这里研修到小成、大成。", 30, UiTokens.TEXT_MUTED))
+		return
+	for row in skills:
+		if typeof(row) == TYPE_DICTIONARY:
+			box.add_child(_scripture_row(row))
+
+
+func _scripture_row(row: Dictionary) -> Control:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", QSkin.custom(UiTokens.Q_CARD, UiTokens.Q_COCOA, 3, 24, 4, 16, 12))
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	panel.add_child(body)
+	body.add_child(QKit.title("%s · %s" % [str(row.get("name", "")), str(row.get("masteryName", "入门"))], 36, UiTokens.TEXT))
+	body.add_child(UiKit.wrap_label(str(row.get("note", "")), 28, UiTokens.TEXT_MUTED))
+	if row.has("nowSeconds") and row.has("nextSeconds"):
+		body.add_child(UiKit.label("正在运转。当前首领约 %.1f 秒，研修后约 %.1f 秒" % [float(row.get("nowSeconds", 0)), float(row.get("nextSeconds", 0))], 28, UiTokens.TEXT))
+	var job: Dictionary = row.get("job", {}) if typeof(row.get("job", null)) == TYPE_DICTIONARY else {}
+	if not job.is_empty():
+		var ready := str(job.get("status", "")) == "ready"
+		var button := QKit.button("领取" if ready else "取消", "o" if ready else "g", 100, 36)
+		button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var job_id := str(job.get("id", ""))
+		if ready:
+			button.pressed.connect(func() -> void: action_requested.emit("scripture_claim", {"jobId": job_id}))
+		else:
+			button.pressed.connect(func() -> void: action_requested.emit("scripture_cancel", {"jobId": job_id}))
+		body.add_child(button)
+	elif int(row.get("nextMastery", -1)) >= 0:
+		var need := int(row.get("booksNeed", 1))
+		var have := int(row.get("booksHave", 0))
+		var minutes := maxi(1, int(round(float(row.get("seconds", 0)) / 60.0)))
+		body.add_child(UiKit.label("到%s需要 %d 本技能书（现有 %d），约 %d 分钟" % [str(row.get("nextName", "")), need, have, minutes], 28, UiTokens.TEXT))
+		var button := QKit.button("研修", "o", 100, 36)
+		button.disabled = have < need
+		var slug := str(row.get("skillSlug", ""))
+		button.pressed.connect(func() -> void: action_requested.emit("scripture_start", {"skillSlug": slug}))
+		body.add_child(button)
+	else:
+		body.add_child(UiKit.label("已经大成", 28, UiTokens.TEXT_MUTED))
+	return panel
+
+
 func _enter_facility(id: String) -> void:
 	if id in ["puppet", "garden", "alchemy", "forge"] and not bool(_view.get("available", false)):
 		action_requested.emit("toast", {"text": str(_view.get("hint", "洞府尚未开放"))})
@@ -633,10 +702,13 @@ func _enter_facility(id: String) -> void:
 			_forge_picked.clear()
 			_mode = MODE_FORGE
 			_render()
+		"scripture":
+			_mode = MODE_SCRIPTURE
+			_render()
 		"enhance":
 			action_requested.emit("toast", {"text": "强化请走行囊装备界面"})
 		"array":
-			action_requested.emit("toast", {"text": "阵法本期不做"})
+			_enter_array()
 		_:
 			pass
 
@@ -1268,6 +1340,14 @@ func _emit_enhance(to_max: bool = false) -> void:
 	action_requested.emit(kind, {"itemId": _enhance_selected_id})
 
 
+func _array_hub_entry() -> void:
+	var ad: Dictionary = _view.get("arrayDaily", {}) if typeof(_view.get("arrayDaily", {})) == TYPE_DICTIONARY else {}
+	var enabled := bool(ad.get("enabled", false))
+	var cleared := bool(ad.get("clearedToday", false))
+	var sub := "今日已接引" if cleared else ("转动阵图，接通灵脉" if enabled else "结界未开")
+	_hotspot("Enter_array", HS_ARRAY, func() -> void: _enter_array(), "阵法\n%s" % sub, "o")
+
+
 func _render_array_entry(card: Dictionary) -> void:
 	var ad: Dictionary = _view.get("arrayDaily", {}) if typeof(_view.get("arrayDaily", {})) == TYPE_DICTIONARY else {}
 	var enabled := bool(ad.get("enabled", false)) if not card.is_empty() else bool(ad.get("enabled", false))
@@ -1465,7 +1545,7 @@ func _render_puppet() -> void:
 		elif stop == "storage_full":
 			stop_txt = " ·仓库已满，产出减少"
 		# 各产线自有仓库：产出进仓库；满则减产；升级吃本线存量；不进背包、无收取。
-		var info := "%s Lv%d  存量%.0f/%.0f  产出%+.1f/时%s  仆%d" % [title, int(row.get("level", 1)), stored, cap, net, stop_txt, workers]
+		var info := "%s Lv%d  存量%.0f/%.0f  产出%+.1f/时%s  仆%d ·产出留在洞府仓库，不进背包" % [title, int(row.get("level", 1)), stored, cap, net, stop_txt, workers]
 		_chip(info, Rect2(48, y, 700, 72), "LineInfo_%s" % id)
 		var minus := _hotspot("PuppetMinus_%s" % id, Rect2(760, y, 100, 72), func() -> void: _puppet_shift(id, -1), "−", "ghost")
 		minus.disabled = workers <= 0

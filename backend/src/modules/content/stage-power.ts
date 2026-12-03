@@ -18,7 +18,14 @@ export function stagePowerSource(stage: Stage): { kind: "boss" | "monster"; name
   return null;
 }
 
-/** 首领（或普通怪）战力，乘推荐战力倍数之前的原始值。 */
+function realmDefenseOf(world: ContentSnapshot, sortOrder: number): number {
+  const defense = world.realms
+    .filter((row) => row.sortOrder != null && row.sortOrder <= sortOrder)
+    .reduce((sum, row) => sum + (row.baseDefense ?? 0), 0);
+  return Math.max(defense, 1);
+}
+
+/** 首领（或普通怪）的战斗评分。气血堆高但打不出伤害不会把这个数抬上去。 */
 export function stageRawPower(world: ContentSnapshot, stage: Stage): number {
   const source = stagePowerSource(stage);
   if (!source) {
@@ -28,8 +35,8 @@ export function stageRawPower(world: ContentSnapshot, stage: Stage): number {
   if (!realm) {
     throw new AppError("INVALID_INPUT", "关卡的境界不存在");
   }
-  const rules = readGameRules(world);
-  return bossPower(source, { baseInterval: rules.baseInterval, speedBase: rules.speedBase, weights: rules.powerWeights });
+  readGameRules(world);
+  return bossPower(source, { realmDefense: realmDefenseOf(world, realm.sortOrder ?? stage.requiredRealmOrder ?? 0) });
 }
 
 function priceStage(world: ContentSnapshot, stage: Stage): { realmOrder: number; power: number } {
@@ -42,9 +49,9 @@ function priceStage(world: ContentSnapshot, stage: Stage): { realmOrder: number;
   if (!realm || realm.sortOrder === undefined) {
     throw new AppError("INVALID_INPUT", `关卡「${name}」的境界不存在`);
   }
-  const rules = readGameRules(world);
-  const raw = bossPower(boss, { baseInterval: rules.baseInterval, speedBase: rules.speedBase, weights: rules.powerWeights });
-  return { realmOrder: realm.sortOrder, power: Math.round(raw * rules.recommendedPowerMargin) };
+  readGameRules(world);
+  const raw = bossPower(boss, { realmDefense: realmDefenseOf(world, realm.sortOrder) });
+  return { realmOrder: realm.sortOrder, power: Math.round(raw) };
 }
 
 /** 按首领（没有首领时按普通怪）数值算出的推荐战力（战力 × 推荐战力倍数）。没有手动覆盖时用它。 */
@@ -53,12 +60,12 @@ export function stageAutoPower(world: ContentSnapshot, stage: Stage): number {
 }
 
 /**
- * 玩家看到的推荐战力：以后台为每个关卡手填的值为准（设计表 2.3：参考配置总战力 × 0.95）。
- * 填 0 表示“没有手填，按首领数值自动算”。服务器不会再用自动值覆盖手填值。
+ * 玩家看到的推荐战力。生成器把「打得过这场的角色评分」写进关卡；
+ * 没写时退回首领自己的战斗评分。
  */
 export function stageRecommendedPower(world: ContentSnapshot, stage: Stage): number {
-  const manual = Math.round(Number(stage.recommendedPower ?? 0));
-  return manual > 0 ? manual : stageAutoPower(world, stage);
+  const stored = Math.round(Number(stage.recommendedPower ?? 0));
+  return stored > 0 ? stored : stageAutoPower(world, stage);
 }
 
 export function stagePowerErrors(world: ContentSnapshot): { slug: string; message: string }[] {

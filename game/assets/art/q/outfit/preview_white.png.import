@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://497f20e2733a9"
-path="res://.godot/imported/preview_white.png-173d879639a2a37f07c1e8d6cb6ae9bf.ctex"
+uid="uid://b1mmwg5wdd1l8"
+path="res://.godot/imported/preview_white.png-46e9cf509c719c4f93861d616e00ce88.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/outfit/preview_white.png"
-dest_files=["res://.godot/imported/preview_white.png-173d879639a2a37f07c1e8d6cb6ae9bf.ctex"]
+dest_files=["res://.godot/imported/preview_white.png-46e9cf509c719c4f93861d616e00ce88.ctex"]
 
 [params]
 

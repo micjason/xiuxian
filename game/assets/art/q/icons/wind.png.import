@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d86b00cccf600"
-path="res://.godot/imported/wind.png-d38e95ea145f4fb69c0c5e10a188fe24.ctex"
+uid="uid://h7lbu6t1podp"
+path="res://.godot/imported/wind.png-ed0e95f81a9187ab11b7bb0fe2bd1d66.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/wind.png"
-dest_files=["res://.godot/imported/wind.png-d38e95ea145f4fb69c0c5e10a188fe24.ctex"]
+dest_files=["res://.godot/imported/wind.png-ed0e95f81a9187ab11b7bb0fe2bd1d66.ctex"]
 
 [params]
 

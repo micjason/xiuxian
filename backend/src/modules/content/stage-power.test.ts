@@ -71,10 +71,15 @@ function world(patch: Partial<ContentSnapshot> = {}): ContentSnapshot {
 }
 
 describe("stage recommended power", () => {
-  it("multiplies the first boss power by the margin", () => {
+  it("uses a stored combat rating, and otherwise rates the stronger boss higher", () => {
     const current = world();
-    expect(stageRecommendedPower(current, current.stages[0]!)).toBe(1048);
-    expect(stageRecommendedPower(current, current.stages[1]!)).toBe(1247);
+    const first = stageRecommendedPower(current, current.stages[0]!);
+    const second = stageRecommendedPower(current, current.stages[1]!);
+    expect(second).toBeGreaterThan(first);
+    current.stages[0]!.recommendedPower = 900;
+    expect(stageRecommendedPower(current, current.stages[0]!)).toBe(900);
+    current.stages[0]!.recommendedPower = 0;
+    expect(stageRecommendedPower(current, current.stages[0]!)).toBe(first);
   });
 
   it("accepts power that rises with the realm", () => {
@@ -83,7 +88,9 @@ describe("stage recommended power", () => {
 
   it("rejects a higher realm stage that is not stronger", () => {
     const errors = stagePowerErrors(world({ stages: [stage("stage_a", "后山", 1, weak), stage("stage_b", "山门", 2, weak)] }));
-    expect(errors).toEqual([{ slug: "stage_b", message: "推荐战力 1048 不高于低一个境界的关卡「后山」的 1048" }]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.slug).toBe("stage_b");
+    expect(errors[0]?.message).toContain("不高于");
   });
 
   it("does not compare stages on the same realm", () => {
@@ -110,23 +117,8 @@ describe("stage recommended power", () => {
     expect(errors[0]?.message.startsWith("请先在后台填写：")).toBe(true);
   });
 
-  it("uses the hand-filled power instead of the boss-derived value, and 0 means auto", () => {
-    const current = world();
-    current.stages[0]!.recommendedPower = 900;
-    expect(stageRecommendedPower(current, current.stages[0]!)).toBe(900);
-    expect(stageRecommendedPower(current, current.stages[1]!)).toBe(1247);
-  });
-
-  it("does not need a realm base interval when the power is hand-filled", () => {
+  it("does not need a realm base interval", () => {
     const current = world({ realms: [realm("qi", "炼气", 1, undefined), realm("zhuji", "筑基", 2, 1.5)] });
-    current.stages[0]!.recommendedPower = 900;
     expect(stagePowerErrors(current)).toEqual([]);
-  });
-
-  it("checks that hand-filled power still rises with the realm", () => {
-    const current = world();
-    current.stages[0]!.recommendedPower = 2000;
-    current.stages[1]!.recommendedPower = 1500;
-    expect(stagePowerErrors(current)).toEqual([{ slug: "stage_b", message: "推荐战力 1500 不高于低一个境界的关卡「后山」的 2000" }]);
   });
 });

@@ -29,6 +29,7 @@ var _chest_bubble: PanelContainer
 var _chest_bubble_label: Label
 var _offline_pending := false
 var _wave_title: Label
+var _buff_line: Label
 var _wave_text: Label
 var _wave_bar: QBar
 var _feed_label: Label
@@ -184,6 +185,11 @@ func _build_wave_card() -> void:
 	_wave_bar = QKit.bar(0.0, UiTokens.Q_MINT, 40, 3) as QBar
 	_wave_bar.name = "WaveBar"
 	body.add_child(_wave_bar)
+	_buff_line = UiKit.label("", UiTokens.FS_MICRO, UiTokens.Q_ORANGE)
+	_buff_line.name = "BuffLine"
+	_buff_line.visible = false
+	_buff_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(_buff_line)
 	var row := UiKit.hbox(12)
 	body.add_child(row)
 	_feed_label = UiKit.label("挂机战斗中…", UiTokens.FS_MICRO, UiTokens.TEXT)
@@ -250,6 +256,7 @@ func bind(state: Dictionary, content: Dictionary, _next_realm_name: String) -> v
 	set_offline_pending(typeof(report) == TYPE_DICTIONARY and not (report as Dictionary).is_empty())
 	_shown_ratio = -1.0
 	_refresh_wave_bar()
+	_refresh_buffs()
 
 func _refresh_wave_bar() -> void:
 	var online := true
@@ -267,6 +274,29 @@ func _refresh_wave_bar() -> void:
 	_wave_text.text = text
 	_wave_bar.segments = maxi(1, int(shown.get("wave_size", 3)))
 	_wave_bar.set_ratio(float(shown.ratio))
+
+
+func _refresh_buffs() -> void:
+	if _buff_line == null:
+		return
+	var rows: Variant = _state.get("activeBuffs", [])
+	if typeof(rows) != TYPE_ARRAY or (rows as Array).is_empty():
+		_buff_line.visible = false
+		_buff_line.text = ""
+		return
+	var parts: PackedStringArray = []
+	for row in rows:
+		if typeof(row) != TYPE_DICTIONARY:
+			continue
+		var buff := row as Dictionary
+		var stat := "攻击" if str(buff.get("buffStat", "")) == "attack" else "防御"
+		var percent := float(buff.get("buffBp", 0)) / 100.0
+		var percent_text := str(int(percent)) if is_equal_approx(percent, float(int(percent))) else "%.1f" % percent
+		var seconds := int(buff.get("remainingSeconds", 0))
+		var left := "%d分" % maxi(1, int(ceil(float(seconds) / 60.0))) if seconds >= 60 else "%d秒" % maxi(0, seconds)
+		parts.append("%s +%s%% · 剩%s" % [stat, percent_text, left])
+	_buff_line.visible = not parts.is_empty()
+	_buff_line.text = "丹药 " + "　".join(parts)
 
 
 ## 获得修为飘字（float_drop/float_number，README 3a）：本次结算的挂机修为 → 主角头上 (540,720) 蓝色大字，

@@ -19,6 +19,8 @@ var _equipped: PanelContainer
 var _bonus: Label
 var _list: VBoxContainer
 var _count: Label
+signal action_requested(kind: String, slug: String)
+
 var _hint: Label
 var _slot_buttons: Array[Button] = []
 var _slot_row: HBoxContainer
@@ -31,7 +33,7 @@ func _init() -> void:
 	_build_equipped()
 	var head := UiKit.hbox(UiTokens.SP_2)
 	head.add_child(QKit.title("技能列表", 40, UiTokens.TEXT))
-	var note := UiKit.label("心法同时只生效 1 本", UiTokens.FS_MICRO, UiTokens.TEXT_MUTED)
+	var note := UiKit.label("同时运转的门数随境界增加", UiTokens.FS_MICRO, UiTokens.TEXT_MUTED)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(note)
 	_count = UiKit.label("", UiTokens.FS_MICRO, UiTokens.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -187,13 +189,16 @@ func _render() -> void:
 	UiKit.clear(_list)
 	var cards: Array = _view.get("cards", [])
 	_count.text = "已习得 %d/%d" % [int(_view.get("learned_count", 0)), int(_view.get("total_count", 0))]
-	_bonus.text = "技能加成：修炼速度 +%s%%" % SkillView._pct(float(_view.get("actual_bonus_percent", 0.0)) * 100.0)
+	var combo := str(_view.get("active_combo_text", ""))
+	_bonus.text = "修炼速度 +%s%%" % SkillView._pct(float(_view.get("actual_bonus_percent", 0.0)) * 100.0)
+	if not combo.is_empty():
+		_bonus.text += "\n" + combo
 	if cards.is_empty():
-		_list.add_child(UiKit.wrap_label("后台还没有配置带修炼加成的技能。", UiTokens.FS_CAPTION, UiTokens.TEXT_MUTED))
+		_list.add_child(UiKit.wrap_label("还没有技能。", UiTokens.FS_CAPTION, UiTokens.TEXT_MUTED))
 		return
 	for card in cards:
 		_list.add_child(_card(card))
-	_hint.text = "技能升级、切换还没开放"
+	_hint.text = "点「运转」把已学会的技能放进栏位。两门同流派会触发共鸣。"
 
 
 ## 一张功法卡（设计稿 1008×158）：书格 124、《名字》、「心法」类型、Lv、加成；右侧 升级 / 切换 / 未获得，右上角状态。
@@ -203,7 +208,7 @@ func _card(card: Dictionary) -> Control:
 	var running := status == "running"
 	var holder := Control.new()
 	holder.name = "Skill_%s" % str(card.slug)
-	holder.custom_minimum_size = Vector2(0, 166)
+	holder.custom_minimum_size = Vector2(0, 220)
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var cut := "card_current_gold" if running else ("card_locked" if locked else "card_apricot")
@@ -229,28 +234,32 @@ func _card(card: Dictionary) -> Control:
 	info.add_child(line)
 	var title := QKit.title("《%s》" % str(card.name), 40, UiTokens.TEXT_MUTED if locked else UiTokens.TEXT)
 	line.add_child(title)
-	line.add_child(QKit.tag("心法", "grey" if locked else "mint", 30, 12))
+	line.add_child(QKit.tag(str(card.get("role_name", "技能")), "grey" if locked else "mint", 30, 12))
 	if not locked and int(card.get("level", 0)) > 0:
 		line.add_child(QKit.title("Lv.%d" % int(card.level), 36, UiTokens.Q_ORANGE))
-	info.add_child(UiKit.label(str(card.bonus_text) + (" · 离线同样生效" if not locked else ""), UiTokens.FS_MICRO, UiTokens.TEXT_MUTED))
+	if not str(card.get("mastery_text", "")).is_empty():
+		line.add_child(QKit.tag(str(card.mastery_text), "orange" if str(card.mastery_text) == "大成" else "mint", 30, 12))
+	var detail := UiKit.wrap_label(str(card.bonus_text), UiTokens.FS_MICRO, UiTokens.TEXT_MUTED)
+	detail.custom_minimum_size = Vector2(0, 72)
+	info.add_child(detail)
 	if locked:
 		row.add_child(QKit.lock_row("未获得", 32))
 	elif running:
-		var up := QKit.button("升级", "o", 100, 40, 30)
-		up.name = "UpgradeButton"
-		up.custom_minimum_size.x = 196
-		up.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		LockedFeature.wire(up, "skill_upgrade")
-		row.add_child(up)
+		var stop := QKit.button("卸下", "m", 100, 40)
+		stop.name = "StopButton"
+		stop.custom_minimum_size.x = 196
+		stop.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		stop.pressed.connect(func() -> void: action_requested.emit("stop", str(card.slug)))
+		row.add_child(stop)
 	else:
-		var swap := QKit.button("切换", "m", 100, 40)
-		swap.name = "SwitchButton"
-		swap.custom_minimum_size.x = 196
-		swap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		LockedFeature.wire(swap, "skill_switch")
-		row.add_child(swap)
+		var run := QKit.button("运转", "o", 100, 40, 30)
+		run.name = "RunButton"
+		run.custom_minimum_size.x = 196
+		run.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		run.pressed.connect(func() -> void: action_requested.emit("run", str(card.slug)))
+		row.add_child(run)
 	if running:
-		var corner := QKit.tag("修炼中", "orange", 30, 14)
+		var corner := QKit.tag("运转中", "orange", 30, 14)
 		corner.name = "StatusCorner"
 		corner.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		corner.offset_left = -176

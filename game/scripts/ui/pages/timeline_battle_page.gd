@@ -20,6 +20,7 @@ var _shown_player_hp := 1.0
 var _shown_boss_hp := 1.0
 var _shown_statuses: Array = []
 var _allowed_speeds: Array = [1, 2, 3]
+var _flash: ColorRect
 
 func _ready() -> void:
 	_slots.setup(_arena, _fx)
@@ -57,15 +58,25 @@ func _ready() -> void:
 	if spacer != null:
 		spacer.visible = false
 	_load_speed()
-	_load_saved_playback()
 
 
-func _load_saved_playback() -> void:
-	var playback: Object = load("res://scripts/battle/draft_playback.gd")
-	var payload: Dictionary = await playback.load_current()
-	if not is_inside_tree() or payload.is_empty():
+func _apply_published_actors(content: Dictionary) -> void:
+	var globals: Variant = content.get("globals", {})
+	if typeof(globals) != TYPE_DICTIONARY:
 		return
-	_slots.apply_saved_playback(payload)
+	var tuning: Variant = (globals as Dictionary).get("tuning", {})
+	if typeof(tuning) != TYPE_DICTIONARY:
+		return
+	var actors: Variant = (tuning as Dictionary).get("actors", {})
+	if typeof(actors) != TYPE_DICTIONARY:
+		return
+	var document: Variant = (actors as Dictionary).get("playback", {})
+	if typeof(document) != TYPE_DICTIONARY or (document as Dictionary).is_empty():
+		return
+	var playback: Object = load("res://scripts/battle/draft_playback.gd")
+	var payload: Dictionary = await playback.load_document(document)
+	if is_inside_tree() and not payload.is_empty():
+		_slots.apply_saved_playback(payload)
 
 func open_stage(state: Dictionary, content: Dictionary, stage: Dictionary, gate: Dictionary, realm: String) -> void:
 	_generation += 1
@@ -108,6 +119,8 @@ func open_session(session: Dictionary, state: Dictionary, content: Dictionary, s
 	# Base opens the confirmed visual layout only; replace its preview immediately with timeline playback.
 	super.open_stage(state, content, stage, {}, str(state.get("realmName", "")))
 	_slots.reset_cast()
+	_slots.set_enemy_art(str(mon.get("artKey", mon.get("actorId", mon.get("art", "")))))
+	_apply_published_actors(content)
 	fight = BattleTimeline.new()
 	(fight as BattleTimeline).load_session(session)
 	_shown_player_hp = fight.player_max_hp
@@ -206,6 +219,8 @@ func _impact_after(event: Dictionary, seconds: float, generation: int) -> void:
 	var target := "player" if str(event.get("side", "")) == "boss" else "boss"
 	if not bool(event.get("dodged", false)):
 		_slots.play_slot(target, "hit", event)
+		var max_hp := fight.boss_max_hp if target == "boss" else fight.player_max_hp
+		_hit_feel(float(event.get("damage", 0)) / maxf(1.0, max_hp), bool(event.get("critical", false)))
 	_float_damage(event)
 	_shown_player_hp = float(event.get("playerHpAfter", _shown_player_hp if target == "boss" else event.get("targetHpAfter", _shown_player_hp)))
 	_shown_boss_hp = float(event.get("bossHpAfter", _shown_boss_hp if target == "player" else event.get("targetHpAfter", _shown_boss_hp)))
@@ -229,10 +244,30 @@ func _event_text(event: Dictionary) -> String:
 		text += "，护盾抵挡 %d" % BagModel.shown(float(event.absorbed))
 	return text
 
+func _hit_feel(share: float, critical: bool) -> void:
+	var amp := clampf(share * 28.0, 3.0, 16.0) * (1.6 if critical else 1.0)
+	var origin := _arena.position
+	var shake := create_tween().set_speed_scale(speed)
+	shake.tween_property(_arena, "position", origin + Vector2(amp, -amp * 0.3), 0.04)
+	shake.tween_property(_arena, "position", origin, 0.08)
+	if _flash == null:
+		_flash = ColorRect.new()
+		_flash.color = Color.WHITE
+		_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_arena.add_child(_flash)
+	_flash.modulate.a = clampf(share * 0.9, 0.12, 0.5) * (1.4 if critical else 1.0)
+	create_tween().set_speed_scale(speed).tween_property(_flash, "modulate:a", 0.0, 0.12)
+
 func _float_damage(event: Dictionary) -> void:
-	var text := "闪避" if bool(event.get("dodged", false)) else "%s-%d" % ["暴击 " if bool(event.get("critical", false)) else "", BagModel.shown(float(event.get("damage", 0)))]
-	var color := Color("ffe060") if bool(event.get("critical", false)) else Color("b8e8ff") if bool(event.get("dodged", false)) else Color.WHITE
+	var critical := bool(event.get("critical", false))
+	var text := "闪避" if bool(event.get("dodged", false)) else "%s-%d" % ["暴击 " if critical else "", BagModel.shown(float(event.get("damage", 0)))]
+	var color := Color("ffe060") if critical else Color("b8e8ff") if bool(event.get("dodged", false)) else Color.WHITE
 	var label := QKit.outlined(text, 46, color, Color("472818"), 7, HORIZONTAL_ALIGNMENT_CENTER)
+	var max_hp := fight.boss_max_hp if str(event.get("side", "")) == "player" else fight.player_max_hp
+	var share := float(event.get("damage", 0)) / maxf(1.0, max_hp)
+	var number_scale := clampf(0.85 + share * 2.2, 0.85, 1.9) * (1.3 if critical else 1.0)
+	label.scale = Vector2(number_scale, number_scale)
 	label.position = Vector2(30 if str(event.get("side", "")) == "boss" else _arena.size.x * 0.5, _arena.size.y * 0.45)
 	label.size = Vector2(430, 70)
 	_float_layer.add_child(label)

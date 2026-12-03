@@ -11,6 +11,7 @@ import {
   type Side,
 } from "./strike.js";
 
+export const MAX_PREVIEW_CLIPS = 48;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FRAME_NAME = /^\d{2}\.png$/;
 
@@ -23,10 +24,12 @@ export function parseDocument(input: unknown): BattlePreviewDocument {
   const clipIds = new Set(clips.map((clip) => clip.id));
   const characterClipId = parseClipRef(body.characterClipId, clipIds, "当前角色");
   const opponentClipId = parseClipRef(body.opponentClipId, clipIds, "演示对手");
+  const skillClipId = parseClipRef(body.skillClipId, clipIds, "当前技能");
   return {
     schemaVersion: 1,
     characterClipId,
     opponentClipId,
+    skillClipId,
     characterSide: parseSide(body.characterSide, "当前角色站位"),
     attackerSide: parseSide(body.attackerSide, "谁出招"),
     demoNumber: parseDemoNumber(body.demoNumber),
@@ -51,7 +54,7 @@ export function parseKeepIds(input: unknown): string[] {
 
 function parseClips(input: unknown): PreviewClip[] {
   if (!Array.isArray(input)) throw new AppError("INVALID_INPUT", "素材列表不正确");
-  if (input.length > 12) throw new AppError("INVALID_INPUT", "素材最多 12 套");
+  if (input.length > MAX_PREVIEW_CLIPS) throw new AppError("INVALID_INPUT", `素材最多 ${MAX_PREVIEW_CLIPS} 套`);
   const clips = input.map(parseClip);
   const ids = new Set<string>();
   for (const clip of clips) {

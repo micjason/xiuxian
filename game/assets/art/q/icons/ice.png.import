@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://adb2ca5a3036f"
-path="res://.godot/imported/ice.png-a159e38e05f2da0023aae61504130477.ctex"
+uid="uid://bcequsb5whwu8"
+path="res://.godot/imported/ice.png-0531dfc2c9004cf65de3f9ffd2330bc4.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/icons/ice.png"
-dest_files=["res://.godot/imported/ice.png-a159e38e05f2da0023aae61504130477.ctex"]
+dest_files=["res://.godot/imported/ice.png-0531dfc2c9004cf65de3f9ffd2330bc4.ctex"]
 
 [params]
 

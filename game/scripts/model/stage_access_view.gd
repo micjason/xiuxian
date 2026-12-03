@@ -101,6 +101,7 @@ static func card(stage: Dictionary, acc: Dictionary, content: Dictionary) -> Dic
 		"unlocked": bool(acc.get("unlocked", false)), "realm_ok": bool(acc.get("realmOk", false)),
 		"playable": bool(acc.get("playable", false)), "cleared": bool(acc.get("cleared", false)),
 		"needs_lines": lines, "rules": rules, "first_clear": boss.get("firstClear", []), "repeat": boss.get("repeat", null),
+		"trial_hint": str((boss.get("trial", {}) as Dictionary).get("hint", "")) if typeof(boss.get("trial", null)) == TYPE_DICTIONARY else "",
 	}
 
 

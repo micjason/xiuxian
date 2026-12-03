@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import { contentRealms, contentStages, playerStageProgress, playerStates, players } from "../db/schema.js";
 import { applyPrototypeV12 } from "../modules/content/prototype-v12.js";
+import { REALM_FACTORY } from "../modules/content/realm-factory.js";
 import { loadDraftSnapshot } from "../modules/content/snapshot.js";
 import { validateContent } from "../modules/content/validate.js";
 import { testAdmin } from "../test/admin.js";
@@ -40,28 +41,28 @@ describe("realm table: fixed 24 rows and major-breakthrough boss gate (admin API
       const list = (await app.inject({ method: "GET", url: "/admin/draft/realms", headers: admin })).json();
       expect(list).toHaveLength(24);
       expect(list.some((row: { displayName: string }) => row.displayName === "凡人")).toBe(false);
-      expect(list[0]).toMatchObject({ code: 1, displayName: "炼气一层", etaLabel: "约 30 分" });
+      expect(list[0]).toMatchObject({ code: 1, displayName: "炼气一层", etaLabel: REALM_FACTORY[0]!.etaLabel });
       expect(list[0].ultName).toBeUndefined();
-      expect(list[0].changed).toEqual(expect.arrayContaining(["breakthroughCost", "attack", "hp"]));
-      expect(list[0]).toMatchObject({ code: 1, displayName: "炼气一层", requiredStageId: "lianqi_1", showGate: true, etaLabel: "约 30 分" });
+      expect(list[0].changed).toEqual([]);
+      expect(list[0]).toMatchObject({ code: 1, displayName: "炼气一层", requiredStageId: "lianqi_1", showGate: true, etaLabel: REALM_FACTORY[0]!.etaLabel });
       expect(list[1]).toMatchObject({ code: 2, displayName: "炼气二层", requiredStageId: "lianqi_2", showGate: true });
-      expect(list[2]).toMatchObject({ code: 3, displayName: "炼气三层", requiredStageId: "lianqi_3", showGate: true, etaLabel: "约 4 小时" });
+      expect(list[2]).toMatchObject({ code: 3, displayName: "炼气三层", requiredStageId: "lianqi_3", showGate: true, etaLabel: REALM_FACTORY[2]!.etaLabel });
       expect(list[2].changed).not.toContain("requiredStageId");
       expect(list[9]).toMatchObject({
         code: 10,
         slug: "yuanying_1",
         displayName: "元婴一层",
-        gainPerTick: 27,
-        breakthroughCost: 466560,
-        attack: 46,
-        speed: 10,
+        gainPerTick: REALM_FACTORY[9]!.gainPerTick,
+        breakthroughCost: REALM_FACTORY[9]!.breakthroughCost,
+        attack: REALM_FACTORY[9]!.attack,
+        speed: REALM_FACTORY[9]!.speed,
         tuned: false,
-        etaLabel: "约 5.5 天",
+        etaLabel: REALM_FACTORY[9]!.etaLabel,
         stored: true,
       });
-      expect(list[23]).toMatchObject({ code: 24, displayName: "大乘三层", showBreakthroughCost: false, showGate: false, etaLabel: "约 55 天", breakthroughCost: 0 });
+      expect(list[23]).toMatchObject({ code: 24, displayName: "大乘三层", showBreakthroughCost: false, showGate: false, etaLabel: "已是顶点", breakthroughCost: 0 });
       const created = await db.select().from(contentRealms).where(eq(contentRealms.slug, "yuanying_1"));
-      expect(created[0]).toMatchObject({ tickSeconds: 1, gainPerTick: 27, nextRealmSlug: "yuanying_2", baseInterval: 1.5 });
+      expect(created[0]).toMatchObject({ tickSeconds: 1, gainPerTick: REALM_FACTORY[9]!.gainPerTick, nextRealmSlug: "yuanying_2", baseInterval: 1.5 });
       expect(created[0]).not.toHaveProperty("ultName");
       expect(created[0]).not.toHaveProperty("ultDamageMultBp");
       expect(created[0]).not.toHaveProperty("ultCooldownSeconds");
@@ -69,7 +70,7 @@ describe("realm table: fixed 24 rows and major-breakthrough boss gate (admin API
       const [lianqi1] = await db.select().from(contentRealms).where(eq(contentRealms.slug, "lianqi_1"));
       expect(lianqi1).toMatchObject({ nextRealmSlug: "lianqi_2", breakthroughCost: 60, gainPerTick: 1 });
       const [jindan3] = await db.select().from(contentRealms).where(eq(contentRealms.slug, "jindan_3"));
-      expect(jindan3).toMatchObject({ nextRealmSlug: "yuanying_1", breakthroughCost: 0, gainPerTick: 9, requiredStageSlug: "jindan_3" });
+      expect(jindan3).toMatchObject({ nextRealmSlug: "yuanying_1", breakthroughCost: REALM_FACTORY[8]!.breakthroughCost, gainPerTick: REALM_FACTORY[8]!.gainPerTick, requiredStageSlug: "jindan_3" });
       const stored = await db.select({ slug: contentRealms.slug, nextRealmSlug: contentRealms.nextRealmSlug }).from(contentRealms);
       const nextOf = new Map(stored.map((row) => [row.slug, row.nextRealmSlug]));
       const chain = ["lianqi_1", "lianqi_2", "lianqi_3", "zhuji_1", "zhuji_2", "zhuji_3", "jindan_1", "jindan_2", "jindan_3", "yuanying_1", "yuanying_2", "yuanying_3", "huashen_1", "huashen_2", "huashen_3", "lianxu_1", "lianxu_2", "lianxu_3", "heti_1", "heti_2", "heti_3", "dacheng_1", "dacheng_2", "dacheng_3"];
@@ -125,9 +126,9 @@ describe("realm table: fixed 24 rows and major-breakthrough boss gate (admin API
         sortOrder: 5,
       });
       const list = (await app.inject({ method: "GET", url: "/admin/draft/realms", headers: admin })).json();
-      expect(list[4]).toMatchObject({ gainPerTick: 4, etaLabel: "约 9 小时" });
+      expect(list[4]).toMatchObject({ gainPerTick: 4, etaLabel: REALM_FACTORY[4]!.etaLabel });
       expect(list[4].changed).toContain("gainPerTick");
-      expect(list[4].etaLabel).toBe("约 9 小时");
+      expect(list[4].etaLabel).toBe(REALM_FACTORY[4]!.etaLabel);
       const capped = await app.inject({
         method: "PUT",
         url: "/admin/draft/realms/24",
@@ -220,7 +221,8 @@ describe("realm table: fixed 24 rows and major-breakthrough boss gate (admin API
 
   it("each early layer breakthrough is blocked until its same-slug stage is cleared", async () => {
     await withDb(async (db) => {
-      const { app, setClock } = await boot(db);
+      const { app, admin, setClock } = await boot(db);
+      expect((await app.inject({ method: "PUT", url: "/admin/draft/boss-rules", headers: admin, payload: { autoChallenge: false } })).statusCode).toBe(200);
       const registered = await app.inject({ method: "POST", url: "/api/v1/auth/register", payload: { username: "gate_player", password: "correct-horse" } });
       const headers = { authorization: `Bearer ${registered.json().token as string}` };
       const [player] = await db.select().from(players).where(eq(players.usernameLower, "gate_player"));

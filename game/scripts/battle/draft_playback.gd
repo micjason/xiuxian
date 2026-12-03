@@ -5,7 +5,11 @@ extends RefCounted
 static func load_current() -> Dictionary:
 	var data: Dictionary = await ApiClient.request_json(HTTPClient.METHOD_GET, "/api/v1/battle-preview/playback")
 	if int(data.get("code", 0)) != 200 or not data.has("actions"):
-		push_error("没有读到后台保存的战斗画面")
+		return {}
+	return await load_document(data)
+
+static func load_document(data: Dictionary) -> Dictionary:
+	if not data.has("actions"):
 		return {}
 	var actions: Dictionary = data.get("actions", {})
 	var loaded := {
@@ -36,10 +40,7 @@ static func load_current() -> Dictionary:
 
 
 static func _texture(clip_id: String, file_name: String) -> Texture2D:
-	var client := Engine.get_main_loop().root.get_node_or_null("ApiClient")
-	if client == null or not client.has_method("request_bytes"):
-		return null
-	var response: Dictionary = await client.request_bytes("/api/v1/battle-preview/frames/%s/%s" % [clip_id, file_name])
+	var response: Dictionary = await ApiClient.request_bytes("/api/v1/battle-preview/frames/%s/%s" % [clip_id, file_name])
 	if int(response.get("code", 0)) != 200:
 		return null
 	var image := Image.new()

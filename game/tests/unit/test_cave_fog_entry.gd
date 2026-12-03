@@ -26,14 +26,21 @@ func test_fog_entry_is_available_without_cave_facilities() -> void:
 	if entry == null:
 		return
 	assert_false(entry.disabled)
-	assert_eq(CavePage.HS_FOG, Rect2(48, 1480, 984, 200))
+	assert_eq(CavePage.HS_FOG, Rect2(48, 1316, 984, 148))
 	assert_lt(CavePage.HS_FOG.end.y, CavePage.HS_ALLOC.position.y)
 	assert_eq(entry.text, "迷雾秘境\n探索问心谷")
 	watch_signals(page)
 	entry.pressed.emit()
 	assert_signal_emitted(page, "fog_requested")
 	assert_eq(page.mode(), "overview", "不进入洞府设施")
-	assert_null(page.find_child("Enter_array", true, false), "不开放阵法")
+	var array_entry := page.find_child("Enter_array", true, false) as Button
+	assert_not_null(array_entry, "阵法入口在总览上")
+	assert_false(array_entry.disabled)
+	array_entry.pressed.emit()
+	assert_eq(page.mode(), "overview", "结界没开时留在总览")
+	page.set("_view", {"arrayDaily": {"enabled": true, "clearedToday": false, "dayKey": "2026-12-03", "arrayXp": 0, "puzzle": {"puzzleId": "vein_01", "tiles": [{"r": 1, "c": 1, "shape": "I", "rot": 0}], "source": {"r": 0, "c": 0, "open": "E"}, "sink": {"r": 2, "c": 2, "open": "W"}}}})
+	page.call("_enter_array")
+	assert_eq(page.mode(), "array")
 
 func test_cave_fog_navigation_and_back_select_cave() -> void:
 	var screen: Control = load("res://scenes/main.tscn").instantiate()

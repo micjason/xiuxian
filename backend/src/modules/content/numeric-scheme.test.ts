@@ -73,6 +73,6 @@ describe("numeric scheme", () => {
     expect(ratePower(stronger, SCHEME_WEIGHTS)).toBeGreaterThan(ratePower(panel, SCHEME_WEIGHTS) * 1.05 - 1);
     expect(simulateBattle(stronger, weaker, { timeLimitSeconds: SCHEME_TIME_LIMIT_SECONDS, defenseConstant: 1 }).win).toBe(true);
     expect(simulateBattle(weaker, stronger, { timeLimitSeconds: SCHEME_TIME_LIMIT_SECONDS, defenseConstant: 1 }).win).toBe(false);
-    expect(hitDamage(panel.attack * 2, panel.defense * 2, 1)).toBeCloseTo(hitDamage(panel.attack, panel.defense, 1) * 2);
+    expect(hitDamage(panel.attack * 2, panel.defense, panel.defense)).toBeCloseTo(hitDamage(panel.attack, panel.defense, panel.defense) * 2, 5);
   });
 });

@@ -439,7 +439,7 @@ type StageDrop = {
   }[];
 };
 
-const DEFAULT_RATIO = 0.55;
+const DEFAULT_RATIO = 0.25;
 // 品质表由服务端统一下发（catalog.ts）；这里只放加载前的占位
 const qualities = ref<QualityRow[]>([
   { key: "white", name: "凡品", short: "白", color: "#9aa3a0" },

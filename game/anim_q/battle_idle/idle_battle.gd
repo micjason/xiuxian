@@ -472,6 +472,8 @@ func _update_orbs(delta: float) -> void:
 			s = 1.15 - (p - 0.1) / 0.08 * 0.15
 		_gain.scale = Vector2(s, s) * 0.62
 		_gain.position = hero_chest + Vector2(-40, -200 - 60.0 * p)
+		if _gain.global_position.x < 16.0:
+			_gain.global_position.x = 16.0
 		_gain.modulate.a = 1.0 if p < 0.6 else 1.0 - (p - 0.6) / 0.4
 		if p >= 1.0:
 			_gain.visible = false

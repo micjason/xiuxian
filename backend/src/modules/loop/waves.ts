@@ -1,6 +1,8 @@
 import { randomInt as cryptoRandomInt } from "node:crypto";
 import type { Tx } from "../../db/tx.js";
 import { advanceWaves, waveCycle, type WaveCycle } from "../combat/wave.js";
+import type { CombatSkill } from "../combat/battle.js";
+import type { RageRule } from "../combat/rating.js";
 import { dropMultsOf, rollMonsterKillDrop } from "../content/monster-drops.js";
 import type { StageMonster } from "../content/combat-types.js";
 import type { ContentSnapshot } from "../content/validate.js";
@@ -94,11 +96,24 @@ export function wavesCompletedIn(progress: number, seconds: number, cycle: WaveC
   return Math.floor((start + seconds + 1e-9) / cycle.cycleSeconds);
 }
 
-export function cycleFor(rules: GameRules, stats: { attack: number; defense: number; hp: number; interval: number }, monster: StageMonster): WaveCycle {
+export function cycleFor(
+  rules: GameRules,
+  stats: { attack: number; defense: number; hp: number; interval: number },
+  monster: StageMonster,
+  battle: { rage?: RageRule; skills?: CombatSkill[] } = {},
+): WaveCycle {
   return waveCycle(
     { attack: stats.attack, defense: stats.defense, hp: stats.hp, interval: stats.interval },
     { attack: monster.attack, defense: monster.defense, hp: monster.hp, interval: monster.interval },
-    { waveSize: rules.waveSize, transitionSeconds: rules.waveTransitionSeconds, reviveSeconds: rules.reviveSeconds, defenseConstant: rules.defenseConstant },
+    {
+      waveSize: rules.waveSize,
+      transitionSeconds: rules.waveTransitionSeconds,
+      reviveSeconds: rules.reviveSeconds,
+      defenseConstant: rules.defenseConstant,
+      timeLimitSeconds: rules.timeLimitSeconds,
+      rage: battle.rage,
+    },
+    battle.skills ?? [],
   );
 }
 
@@ -120,13 +135,14 @@ export async function settleWaves(
     consumedSeconds: number;
     capacity: number;
     now: Date;
+    battle?: { rage?: RageRule; skills?: CombatSkill[] };
   },
 ): Promise<WaveSettlement> {
   const monster = input.stage.monsters?.[0];
   if (!monster) {
     return { ...EMPTY_WAVES, online: true };
   }
-  const cycle = cycleFor(input.rules, input.stats, monster);
+  const cycle = cycleFor(input.rules, input.stats, monster, input.battle);
   const advance = advanceWaves(input.progress, input.consumedSeconds, cycle, input.deathsInRow);
   const wavesCompleted = wavesCompletedIn(input.progress, input.consumedSeconds, cycle);
   const drops: WaveDrop[] = [];
@@ -243,13 +259,14 @@ export async function settleOfflineSeedDrops(
     countedSeconds: number;
     capacity: number;
     now: Date;
+    battle?: { rage?: RageRule; skills?: CombatSkill[] };
   },
 ): Promise<WaveDrop[]> {
   const monster = input.stage.monsters?.[0];
   if (!monster || input.countedSeconds <= 0) {
     return [];
   }
-  const cycle = cycleFor(input.rules, input.stats, monster);
+  const cycle = cycleFor(input.rules, input.stats, monster, input.battle);
   const advance = advanceWaves(0, input.countedSeconds, cycle, 0);
   if (advance.kills <= 0) {
     return [];
@@ -318,13 +335,14 @@ export async function settleOfflineIdleDrops(
     remainderSeconds: number;
     capacity: number;
     now: Date;
+    battle?: { rage?: RageRule; skills?: CombatSkill[] };
   },
 ): Promise<{ kills: number; drops: WaveDrop[]; bagFull: boolean; progress: number }> {
   const monster = input.stage.monsters?.[0];
   if (!monster || input.countedSeconds <= 0) {
     return { kills: 0, drops: [], bagFull: false, progress: Math.max(0, input.remainderSeconds) };
   }
-  const cycle = cycleFor(input.rules, input.stats, monster);
+  const cycle = cycleFor(input.rules, input.stats, monster, input.battle);
   const { kills, remainderSeconds } = idleEquivalentKills(input.countedSeconds, cycle.cycleSeconds, input.remainderSeconds);
   if (kills <= 0) {
     return { kills: 0, drops: [], bagFull: false, progress: remainderSeconds };

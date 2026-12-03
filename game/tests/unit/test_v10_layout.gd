@@ -203,7 +203,7 @@ func test_global_daily_total_sits_above_the_cards_and_spent_only_locks_beaten_bo
 	assert_not_null(chip, "列表顶上有全局次数")
 	assert_eq(_texts(chip), ["今日首领挑战 3/5"])
 	var bar := stage_page.find_child("DailyTotalBar", true, false) as Control
-	var tabs := stage_page.find_child("ChapterTabs", true, false) as Control
+	var tabs := stage_page.find_child("ChapterTabsScroll", true, false) as Control
 	var list := stage_page.find_child("StageCards", true, false) as Control
 	assert_true(bar.get_index() == tabs.get_index() + 1 and list.get_index() == bar.get_index() + 1, "在章节页签和关卡卡片之间")
 	var again := stage_page.challenge_button_for("lianqi_1")

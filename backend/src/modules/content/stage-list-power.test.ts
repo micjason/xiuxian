@@ -34,7 +34,7 @@ describe("stage list recommended power", () => {
         },
       });
       const after = await listOpsStages(db);
-      expect(after.find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: null, effectivePower: 1048, autoPower: 1048, powerProblem: null });
+      expect(after.find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: null, effectivePower: 1160, autoPower: 1160, powerProblem: null });
       expect(after.find((row) => row.id === empty.id)).toMatchObject({ recommendedPower: null, effectivePower: null, autoPower: null, powerProblem: null });
 
       // 手填的推荐战力优先，自动值只当参考
@@ -45,7 +45,7 @@ describe("stage list recommended power", () => {
         null,
       );
       const manual = await listOpsStages(db);
-      expect(manual.find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: 900, effectivePower: 900, autoPower: 1048 });
+      expect(manual.find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: 900, effectivePower: 900, autoPower: 1160 });
       // 不传这个字段的保存不会把手填值清掉
       await updateOpsStage(db, armed.id, { displayName: "后山", realmCode: 2, bosses: [{ name: "木傀", attack: 100, defense: 100, hp: 333, interval: 1.25, drops: [] }] }, null);
       expect((await listOpsStages(db)).find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: 900 });
@@ -54,7 +54,7 @@ describe("stage list recommended power", () => {
       ).rejects.toThrow();
       // 传 null = 恢复自动
       await updateOpsStage(db, armed.id, { displayName: "后山", realmCode: 2, recommendedPower: null, bosses: [{ name: "木傀", attack: 100, defense: 100, hp: 333, interval: 1.25, drops: [] }] }, null);
-      expect((await listOpsStages(db)).find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: null, effectivePower: 1048 });
+      expect((await listOpsStages(db)).find((row) => row.id === armed.id)).toMatchObject({ recommendedPower: null, effectivePower: 1160 });
     });
   });
 });

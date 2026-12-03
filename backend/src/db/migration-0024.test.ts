@@ -36,7 +36,7 @@ describe("migration 0024 (config overview defaults: stages inherit, recommended 
       }
       await db.execute(sql`UPDATE content_stages SET recommended_power = 900 WHERE slug = 'lianqi_3'`);
       await db.update(contentGlobals).set({ tuning: null });
-      await db.update(contentItems).set({ displayName: "青锋剑" }).where(eq(contentItems.slug, "gear_major1_weapon_blue"));
+      await db.update(contentItems).set({ displayName: "青锋剑" }).where(eq(contentItems.slug, "gear_qi_weapon_blue"));
 
       await runMigration(db);
 
@@ -58,8 +58,8 @@ describe("migration 0024 (config overview defaults: stages inherit, recommended 
       expect(effective.jindan_1?.qualityWeights).toEqual({ white: 100, green: 0, blue: 0, purple: 25, orange: 0 });
       expect(world.stages.find((row) => row.slug === "lianqi_1")?.recommendedPower).toBe(0);
 
-      const [sword] = await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_blue"));
-      const [plain] = await db.select().from(contentItems).where(eq(contentItems.slug, "gear_major1_weapon_green"));
+      const [sword] = await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_blue"));
+      const [plain] = await db.select().from(contentItems).where(eq(contentItems.slug, "gear_qi_weapon_green"));
       expect(sword).toMatchObject({ nameCustom: true, dropMult: 1 });
       expect(plain).toMatchObject({ nameCustom: false, dropMult: 1 });
 

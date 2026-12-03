@@ -3,8 +3,10 @@ import type { Tx } from "../../db/tx.js";
 import type { ContentSnapshot } from "../content/validate.js";
 const stage = vi.hoisted(() => vi.fn());
 const fog = vi.hoisted(() => vi.fn());
+const loadWorld = vi.hoisted(() => vi.fn());
 vi.mock("../loop/actions.js", () => ({ challengeStage: stage, withIdempotency: vi.fn() }));
 vi.mock("../fog/actions.js", () => ({ battleFog: fog }));
+vi.mock("../content/snapshot.js", () => ({ loadCurrentWorld: loadWorld }));
 import { startCombat, finishCombat, recoverCombat } from "./sessions.js";
 const battle = { win: true, reason: "win", durationSeconds: 20, log: [{ t: 1, side: "player", kind: "attack", damage: 10, targetHpAfter: 0 }] };
 const playback = { player: { hp: 100 }, monster: { hp: 10 }, timeLimitSeconds: 45, canSkip: false, speeds: [1,2,3] };
@@ -24,7 +26,8 @@ function fakeTx() {
   return tx as unknown as Tx;
 }
 beforeEach(() => {
-  stage.mockReset(); fog.mockReset();
+  stage.mockReset(); fog.mockReset(); loadWorld.mockReset();
+  loadWorld.mockResolvedValue(world);
   stage.mockImplementation(async (_tx, _world, _player, _slug, _now, _rng, options) => ({ battle: options.resolvedBattle ?? structuredClone(battle), playback, drops: options.preview || options.resolvedBattle?.win === false ? [] : [{ itemSlug: "reward", quantity: 1 }] }));
   fog.mockImplementation(async (_tx, _world, _player, _map, _input, _now, options) => ({ ...structuredClone(options.resolvedBattle ?? battle), playback, fog: { pos: { x: 3, y: 9 }, revealed: ["3,9"] }, gained: options.preview || options.resolvedBattle?.win === false ? [] : [{ itemSlug: "herb", quantity: 1 }] }));
 });
@@ -38,16 +41,17 @@ describe("durable shared battle session orchestration (in-memory journal double)
     expect(a.result).toBeNull();
     expect(a.battle).toMatchObject({ ultCasts: [] });
   });
-  it("recovers precomputed outcome and grants once even after repeated reconnect", async () => {
+  it("returns an unfinished session on reconnect and does not grant until finish", async () => {
     const tx = fakeTx();
     await startCombat(tx, world, "p", { source: "stage", stageSlug: "s" }, now, () => 0);
     const first = await recoverCombat(tx, "p", now, () => 0);
     const second = await recoverCombat(tx, "p", now, () => 0);
-    expect(first?.result).toEqual(second?.result);
-    expect(first?.battle).toMatchObject({ ultCasts: [] });
-    expect(first?.result).toMatchObject({ battle: { ultCasts: [] } });
-    expect(stage).toHaveBeenCalledTimes(2); // one preview, one grant; no second grant on reconnect
-    expect(stage.mock.calls[1][6]).toMatchObject({ resolvedBattle: battle, resume: true });
+    expect(first?.result).toBeNull();
+    expect(second?.combatId).toBe(first?.combatId);
+    expect(stage).toHaveBeenCalledTimes(1);
+    const done = await finishCombat(tx, "p", first!.combatId, "complete", new Date(now.getTime() + 30_000), () => 0);
+    expect(done.result).toMatchObject({ battle: { ultCasts: [] } });
+    expect(stage).toHaveBeenCalledTimes(2);
   });
   it("retreat on fog is a failed no-loot result and carries the exact map origin", async () => {
     const tx = fakeTx();

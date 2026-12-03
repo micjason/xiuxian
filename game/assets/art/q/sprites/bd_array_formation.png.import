@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0dbc6f7a5468"
-path="res://.godot/imported/bd_array_formation.png-0dbc6f7a54689046.ctex"
+uid="uid://c4ht0763bqs5a"
+path="res://.godot/imported/bd_array_formation.png-0dbc6f7a546890461a9b2419cb5dd3fd.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/art/q/sprites/bd_array_formation.png"
-dest_files=["res://.godot/imported/bd_array_formation.png-0dbc6f7a54689046.ctex"]
+dest_files=["res://.godot/imported/bd_array_formation.png-0dbc6f7a546890461a9b2419cb5dd3fd.ctex"]
 
 [params]
 
@@ -27,7 +27,13 @@ mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
-process/fix_to_srgb=false
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0

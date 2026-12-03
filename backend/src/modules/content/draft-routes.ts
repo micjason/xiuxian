@@ -7,7 +7,7 @@ import { deleteDraftDropTable, listDraftDropTables, saveDraftDropTable } from ".
 import { readRules, readGameRules, rulesForSave, rulesFromInput, saveRules } from "./rules.js";
 import { formulaExamples } from "./formula-examples.js";
 import { buildFormulaPreview } from "./formula-preview.js";
-import { loadCurrentWorld, loadDraftSnapshot } from "./snapshot.js";
+import { bumpContentVersion, loadCurrentWorld, loadDraftSnapshot } from "./snapshot.js";
 import { readEnhanceView, saveEnhanceRules } from "./enhance.js";
 import { enhanceExpMigrationStatus, migrateAllEnhanceExp } from "../loop/essence-migration.js";
 import { readDongfuView, saveDongfuConfig } from "../dongfu/admin.js";
@@ -96,6 +96,13 @@ async function realmExtras(db: Db, body: RealmExtras, current?: typeof contentRe
 }
 
 export async function registerDraftRoutes(app: FastifyInstance, deps: { db: Db; now: () => Date }): Promise<void> {
+  app.addHook("onResponse", async (request, reply) => {
+    if (request.method === "GET" || reply.statusCode >= 400) return;
+    const url = request.url.split("?")[0] ?? "";
+    if (!url.includes("/admin/draft/")) return;
+    if (/\/(trial|preview|formula-preview|duels)(\/|$)/.test(url)) return;
+    await bumpContentVersion(deps.db);
+  });
   // 第三批：章节、首领规则、立绘清单（单独一个文件，少和别的改动撞车）
   await registerBossChapterRoutes(app, deps);
   app.get("/admin/draft/realms", async (request) => {

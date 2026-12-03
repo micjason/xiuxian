@@ -74,10 +74,10 @@ describe("monster kill drops (5% per kill, regional quality weights, equal 6-slo
       const result = await state(30);
       expect(result.lastSettle.kills).toBeGreaterThan(0);
       expect(result.lastSettle.drops).toHaveLength(result.lastSettle.kills);
-      expect(result.lastSettle.drops[0]).toMatchObject({ itemSlug: "gear_major1_helmet_green", quality: "green", dropped: false, decomposed: false });
+      expect(result.lastSettle.drops[0]).toMatchObject({ itemSlug: "gear_qi_helmet_green", quality: "green", dropped: false, decomposed: false });
       const rows = await bag();
       expect(rows).toHaveLength(result.lastSettle.kills);
-      expect(rows.every((row) => row.itemSlug === "gear_major1_helmet_green" && row.source === "stage_drop")).toBe(true);
+      expect(rows.every((row) => row.itemSlug === "gear_qi_helmet_green" && row.source === "stage_drop")).toBe(true);
       // 每次击杀：1 次“掉不掉”，掉了再掷品质和部位
       expect(control.calls.slice(0, 3)).toEqual(["chance", "quality", "slot"]);
       await app.close();
@@ -123,7 +123,7 @@ describe("monster kill drops (5% per kill, regional quality weights, equal 6-slo
       control.slot = 5;
       const result = await state(30);
       expect(result.wave.stageSlug).toBe("zhuji_1");
-      expect(result.lastSettle.drops[0]).toMatchObject({ itemSlug: "gear_major4_accessory_purple", quality: "purple" });
+      expect(result.lastSettle.drops[0]).toMatchObject({ itemSlug: "gear_foundation_accessory_purple", quality: "purple" });
       await app.close();
     });
   });
@@ -131,7 +131,7 @@ describe("monster kill drops (5% per kill, regional quality weights, equal 6-slo
   it("full bag (第五批): no gear drops at all, whatever the quality — nothing is decomposed, no grant is written, bagFull is reported; freeing a slot lets drops resume", async () => {
     await withDb(async (db) => {
       const { app, control, state, bag, fill, playerId } = await boot(db, "drop_e");
-      await fill("gear_major1_weapon_white", 20);
+      await fill("gear_qi_weapon_white", 20);
       control.chance = 0;
       for (const quality of [0, 95000]) {
         control.quality = quality; // 白 / 蓝
@@ -158,7 +158,7 @@ describe("monster kill drops (5% per kill, regional quality weights, equal 6-slo
   it("a full bag drops nothing and says so, with or without the old auto-decompose switch; enhanced gear is never touched", async () => {
     await withDb(async (db) => {
       const { app, control, state, bag, fill, playerId } = await boot(db, "drop_g");
-      await fill("gear_major1_weapon_white", 20, 1); // 全部强化过
+      await fill("gear_qi_weapon_white", 20, 1); // 全部强化过
       control.chance = 0;
       control.quality = 95000; // 蓝
       const protectedRun = await state(10);
@@ -166,7 +166,7 @@ describe("monster kill drops (5% per kill, regional quality weights, equal 6-slo
       expect(protectedRun.lastSettle.bagFull).toBe(true);
       expect((await bag()).every((row) => row.enhanceLevel === 1)).toBe(true);
       await db.delete(playerItems);
-      await fill("gear_major1_weapon_white", 20);
+      await fill("gear_qi_weapon_white", 20);
       await db.update(playerStates).set({ autoDecompose: false, autoDecomposeQualities: [] }).where(eq(playerStates.playerId, playerId));
       control.quality = 0; // 白：开关关闭时也不能分解
       const off = await state(30);

@@ -1,6 +1,6 @@
 /**
- * 境界出厂 seed：固定 8 大境界 × 3 层。数字与预计时长照抄
- * realm_fixed_table §4.4 / realm_defaults.md，不随后台改数重算。
+ * 境界出厂 seed：固定 8 大境界 × 3 层，全部由同一条曲线生成。
+ * 大境之间累计攻击约 3 倍，境內三层约 1.2 倍。突破消耗只升不降，大乘三层为 0。
  *
  * 出厂突破闸：凡有下一境、且已有同名 content_stages.slug 的层挂同名关
  * （当前炼气/筑基/金丹共 9 层：lianqi_1..jindan_3）。元婴及以后仍空（关卡未正式开闸）。
@@ -84,51 +84,49 @@ const MAJORS: { key: string; name: string; slug: string }[] = [
 
 const LAYER_LABEL = ["一层", "二层", "三层"] as const;
 
-type Seed = [gain: number, cost: number, attack: number, defense: number, hp: number, speed: number, eta: string];
+export type CumulativeRealmStats = {
+  attack: number;
+  defense: number;
+  hp: number;
+  speed: number;
+  gainPerTick: number;
+  breakthroughCost: number;
+};
 
-/** 每大境三层，顺序与 §4.4 一致。 */
-const SEEDS: Seed[][] = [
-  [
-    [1, 1080, 10, 10, 33, 20, "约 30 分"],
-    [1, 2160, 2, 2, 7, 0, "约 1.5 小时"],
-    [1, 5400, 2, 2, 7, 0, "约 4 小时"],
-  ],
-  [
-    [3, 16200, 9, 9, 30, 10, "约 6.5 小时"],
-    [3, 16200, 5, 5, 17, 0, "约 9 小时"],
-    [3, 19440, 5, 5, 17, 0, "约 2 天"],
-  ],
-  [
-    [9, 77760, 20, 20, 67, 10, "约 2.5 天"],
-    [9, 77760, 11, 11, 37, 0, "约 3.5 天"],
-    [9, 77760, 12, 12, 40, 0, "约 4 天"],
-  ],
-  [
-    [27, 466560, 46, 46, 153, 10, "约 5.5 天"],
-    [27, 466560, 25, 25, 83, 0, "约 7 天"],
-    [27, 466560, 29, 29, 97, 0, "约 8 天"],
-  ],
-  [
-    [81, 2099520, 106, 106, 353, 10, "约 10 天"],
-    [81, 2099520, 56, 56, 186, 0, "约 12 天"],
-    [81, 2099520, 68, 68, 226, 0, "约 14 天"],
-  ],
-  [
-    [243, 8398080, 243, 243, 809, 10, "约 17 天"],
-    [243, 10497600, 130, 130, 433, 0, "约 20 天"],
-    [243, 10497600, 156, 156, 519, 0, "约 23 天"],
-  ],
-  [
-    [729, 39366000, 561, 561, 1868, 10, "约 28 天"],
-    [729, 39366000, 299, 299, 996, 0, "约 32 天"],
-    [729, 47239200, 359, 359, 1195, 0, "约 37 天"],
-  ],
-  [
-    [2187, 165337200, 1292, 1292, 4302, 10, "约 43 天"],
-    [2187, 165337200, 690, 690, 2298, 0, "约 48 天"],
-    [2187, 0, 827, 827, 2754, 0, "约 55 天"],
-  ],
-];
+/** 到达这一层之后的累计面板。index 从 0（炼气一层）到 23（大乘三层）。 */
+export function cumulativeFactoryStats(index: number): CumulativeRealmStats {
+  const major = Math.floor(index / 3);
+  const layer = index % 3;
+  const scale = 3 ** major * 1.2 ** layer;
+  return {
+    attack: Math.round(30 * scale),
+    defense: Math.round(10 * scale),
+    hp: Math.round(300 * scale),
+    speed: 20 + major * 10,
+    gainPerTick: 3 ** major,
+    breakthroughCost: breakthroughCostAt(index),
+  };
+}
+
+function breakthroughCostAt(index: number): number {
+  if (index >= 23) return 0;
+  let cost = 60;
+  for (let cursor = 0; cursor < index; cursor += 1) {
+    cost *= cursor % 3 === 2 ? 3 : 1.8;
+  }
+  return Math.round(cost);
+}
+
+function etaLabelOf(cost: number, gain: number): string {
+  if (cost <= 0 || gain <= 0) return "已是顶点";
+  const seconds = cost / gain;
+  if (seconds < 5400) return `约 ${Math.max(1, Math.round(seconds / 60))} 分`;
+  if (seconds < 36 * 3600) {
+    const hours = Math.round((seconds / 3600) * 10) / 10;
+    return `约 ${hours} 小时`;
+  }
+  return `约 ${Math.max(1, Math.round(seconds / 86400))} 天`;
+}
 
 /**
  * 已有同名关卡、出厂即挂闸的层（与 tip/原型前九关一致）。
@@ -151,25 +149,27 @@ function gateOf(slug: string): string {
 }
 
 export const REALM_FACTORY: readonly RealmFactoryRow[] = MAJORS.flatMap((major, majorIndex) =>
-  SEEDS[majorIndex]!.map((seed, layerIndex) => {
+  LAYER_LABEL.map((label, layerIndex) => {
+    const index = majorIndex * 3 + layerIndex;
     const layer = (layerIndex + 1) as RealmLayer;
     const slug = `${major.slug}_${layer}`;
-    const [gainPerTick, breakthroughCost, attack, defense, hp, speed, etaLabel] = seed;
+    const current = cumulativeFactoryStats(index);
+    const previous = index === 0 ? { attack: 0, defense: 0, hp: 0, speed: 0 } : cumulativeFactoryStats(index - 1);
     return {
-      code: majorIndex * 3 + layer,
+      code: index + 1,
       slug,
       majorKey: major.key,
       majorName: major.name,
       layer,
-      displayName: `${major.name}${LAYER_LABEL[layerIndex]}`,
-      gainPerTick,
-      breakthroughCost,
-      attack,
-      defense,
-      hp,
-      speed,
+      displayName: `${major.name}${label}`,
+      gainPerTick: current.gainPerTick,
+      breakthroughCost: current.breakthroughCost,
+      attack: current.attack - previous.attack,
+      defense: current.defense - previous.defense,
+      hp: current.hp - previous.hp,
+      speed: current.speed - previous.speed,
       requiredStageId: gateOf(slug),
-      etaLabel,
+      etaLabel: etaLabelOf(current.breakthroughCost, current.gainPerTick),
     };
   }),
 );

@@ -29,6 +29,7 @@ tmp/
 
 # Signing material and local secrets
 *.keystore
+!tools/deploy/signing/xiuxian-release.keystore
 *.jks
 *.p12
 *.mobileprovision

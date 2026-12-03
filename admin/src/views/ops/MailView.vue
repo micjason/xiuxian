@@ -140,7 +140,14 @@ const searching = ref(false);
 const previewing = ref(false);
 const sending = ref(false);
 const previewText = ref("");
-const requestId = ref(crypto.randomUUID());
+/** 线上后台是 http，浏览器不提供 crypto.randomUUID。请求号只求不重复。 */
+function newRequestId(): string {
+  const random = globalThis.crypto?.randomUUID;
+  if (typeof random === "function") return random.call(globalThis.crypto);
+  return `mail_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+const requestId = ref(newRequestId());
 const form = reactive({
   category: "compensation",
   title: "",
@@ -233,7 +240,7 @@ async function confirmSend() {
     await ElMessageBox.confirm(`「${form.title}」${extra}\n附件：${look.summary}\n过期：${formatTime(look.expireAt)}`, "确认发送传书", { type: "warning" });
     await api("/admin/mails", { method: "POST", body: JSON.stringify(payload()) });
     ElMessage.success("已发送");
-    requestId.value = crypto.randomUUID();
+    requestId.value = newRequestId();
     previewText.value = "";
     rows.value = (await api<{ rows: Campaign[] }>("/admin/mails")).rows;
   } catch (error) {

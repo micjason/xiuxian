@@ -1,14 +1,24 @@
 import { AppError } from "../../shared/errors.js";
 import {
   ACTION_IDS,
+  defaultHitFeel,
   MAX_FRAME_MS,
   MIN_FRAME_MS,
+  SFX_PRESETS,
   type ActionId,
+  type ActorProfile,
   type BattlePreviewDocument,
+  type ClipCategory,
+  type DeliveryType,
+  type DuelFighterPreset,
+  type DuelPreset,
+  type HitFeelConfig,
   type HitMode,
   type PreviewClip,
   type PreviewFrame,
+  type SfxPreset,
   type Side,
+  type SkillProfile,
 } from "./strike.js";
 
 export const MAX_PREVIEW_CLIPS = 48;
@@ -43,6 +53,13 @@ export function parseDocument(input: unknown): BattlePreviewDocument {
     numberOffsetMs: parseShift(body.numberOffsetMs, "演示数字早晚"),
     defenderHitOffsetMs: parseShift(body.defenderHitOffsetMs, "受击早晚"),
     clips,
+    ...(body.activeCharacterKey !== undefined ? { activeCharacterKey: parseOptionalKey(body.activeCharacterKey) } : {}),
+    ...(body.activeOpponentKey !== undefined ? { activeOpponentKey: parseOptionalKey(body.activeOpponentKey) } : {}),
+    ...(body.activeSkillKey !== undefined ? { activeSkillKey: parseOptionalKey(body.activeSkillKey) } : {}),
+    ...(body.hitFeel !== undefined ? { hitFeel: parseHitFeel(body.hitFeel) } : {}),
+    ...(body.actorProfiles !== undefined ? { actorProfiles: parseActorProfiles(body.actorProfiles, clipIds) } : {}),
+    ...(body.skillProfiles !== undefined ? { skillProfiles: parseSkillProfiles(body.skillProfiles, clipIds) } : {}),
+    ...(body.duelPreset !== undefined ? { duelPreset: parseDuelPreset(body.duelPreset) } : {}),
   };
 }
 
@@ -83,7 +100,58 @@ function parseClip(input: unknown): PreviewClip {
     frameIds.add(frame.id);
     names.add(frame.name);
   }
-  return { id: body.id, name: body.name.trim(), frames };
+  return {
+    id: body.id,
+    name: body.name.trim(),
+    frames,
+    ...(body.category !== undefined ? { category: parseCategory(body.category) } : {}),
+    ...(body.facing !== undefined ? { facing: parseSide(body.facing, "默认朝向") } : {}),
+    ...(body.scale !== undefined ? { scale: parseScale(body.scale) } : {}),
+    ...(body.offsetX !== undefined ? { offsetX: parseOffset(body.offsetX, "水平偏移") } : {}),
+    ...(body.offsetY !== undefined ? { offsetY: parseOffset(body.offsetY, "垂直偏移") } : {}),
+    ...(body.deliveryType !== undefined ? { deliveryType: parseDeliveryType(body.deliveryType) } : {}),
+    ...(body.arcHeight !== undefined ? { arcHeight: parseArcHeight(body.arcHeight) } : {}),
+    ...(body.flightMs !== undefined ? { flightMs: parseFlightMs(body.flightMs) } : {}),
+  };
+}
+
+function parseCategory(input: unknown): ClipCategory {
+  if (input === "character" || input === "boss" || input === "skill") return input;
+  throw new AppError("INVALID_INPUT", "素材分类只能是人物、Boss 或技能");
+}
+
+function parseScale(input: unknown): number {
+  if (typeof input !== "number" || !Number.isFinite(input) || input < 0.3 || input > 3) {
+    throw new AppError("INVALID_INPUT", "缩放比例要在 0.3 到 3.0 之间");
+  }
+  return Math.round(input * 100) / 100;
+}
+
+function parseOffset(input: unknown, label: string): number {
+  if (typeof input !== "number" || !Number.isInteger(input) || input < -400 || input > 400) {
+    throw new AppError("INVALID_INPUT", `${label}要在 -400 到 400 之间`);
+  }
+  return input;
+}
+
+function parseDeliveryType(input: unknown): DeliveryType {
+  if (input === "straight" || input === "arc" || input === "target" || input === "self") return input;
+  throw new AppError("INVALID_INPUT", "技能投放方式不正确");
+}
+
+function parseArcHeight(input: unknown): number {
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 0 || input > 400) {
+    throw new AppError("INVALID_INPUT", "抛物线弧度要在 0 到 400 之间");
+  }
+  return input;
+}
+
+function parseFlightMs(input: unknown): number | null {
+  if (input == null) return null;
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 80 || input > 3000) {
+    throw new AppError("INVALID_INPUT", "飞行时长要在 80 到 3000 毫秒之间");
+  }
+  return input;
 }
 
 function parseFrame(input: unknown): PreviewFrame {
@@ -156,6 +224,115 @@ function parseShift(input: unknown, label: string): number {
     throw new AppError("INVALID_INPUT", `${label}要在 -60000 到 60000 毫秒之间`);
   }
   return input;
+}
+
+function parseOptionalKey(input: unknown): string | null {
+  if (input == null) return null;
+  if (typeof input !== "string") throw new AppError("INVALID_INPUT", "档位编号不正确");
+  const text = input.trim();
+  return text ? text.slice(0, 120) : null;
+}
+
+function parseSfxPreset(input: unknown): SfxPreset {
+  if (input == null) return "none";
+  if (typeof input === "string" && (SFX_PRESETS as readonly string[]).includes(input)) return input as SfxPreset;
+  throw new AppError("INVALID_INPUT", "音效预设不正确");
+}
+
+function parseIntRange(input: unknown, min: number, max: number, fallback: number, label: string): number {
+  if (input == null) return fallback;
+  if (typeof input !== "number" || !Number.isFinite(input) || input < min || input > max) {
+    throw new AppError("INVALID_INPUT", `${label}要在 ${min} 到 ${max} 之间`);
+  }
+  return Math.round(input);
+}
+
+function parseHitFeel(input: unknown): HitFeelConfig {
+  const def = defaultHitFeel();
+  if (input == null) return def;
+  const body = asRecord(input);
+  return {
+    hitstopMs: parseIntRange(body.hitstopMs, 0, 300, def.hitstopMs, "顿帧时长"),
+    shakeIntensity: parseIntRange(body.shakeIntensity, 0, 40, def.shakeIntensity, "震屏强度"),
+    shakeDurationMs: parseIntRange(body.shakeDurationMs, 0, 500, def.shakeDurationMs, "震屏时长"),
+    hitFlash: typeof body.hitFlash === "boolean" ? body.hitFlash : def.hitFlash,
+    castSfx: parseSfxPreset(body.castSfx),
+    hitSfx: parseSfxPreset(body.hitSfx),
+  };
+}
+
+function safeClipRef(input: unknown, clipIds: Set<string>): string | null {
+  if (typeof input !== "string" || !UUID.test(input)) return null;
+  return clipIds.has(input) ? input : null;
+}
+
+function parseActorProfiles(input: unknown, clipIds: Set<string>): Record<string, ActorProfile> {
+  const body = asRecord(input);
+  const out: Record<string, ActorProfile> = {};
+  const entries = Object.entries(body).slice(0, 200);
+  for (const [key, raw] of entries) {
+    if (!key.trim()) continue;
+    const item = asRecord(raw);
+    out[key] = {
+      entityKey: typeof item.entityKey === "string" && item.entityKey.trim() ? item.entityKey.trim().slice(0, 120) : key,
+      ...(typeof item.label === "string" && item.label.trim() ? { label: item.label.trim().slice(0, 60) } : {}),
+      clipId: safeClipRef(item.clipId, clipIds),
+      facing: item.facing === "left" || item.facing === "right" ? item.facing : "right",
+      scale: item.scale != null ? parseScale(item.scale) : 1,
+      offsetX: item.offsetX != null ? parseOffset(item.offsetX, "水平偏移") : 0,
+      offsetY: item.offsetY != null ? parseOffset(item.offsetY, "垂直偏移") : 0,
+    };
+  }
+  return out;
+}
+
+function parseSkillProfiles(input: unknown, clipIds: Set<string>): Record<string, SkillProfile> {
+  const body = asRecord(input);
+  const out: Record<string, SkillProfile> = {};
+  const entries = Object.entries(body).slice(0, 200);
+  for (const [key, raw] of entries) {
+    if (!key.trim()) continue;
+    const item = asRecord(raw);
+    out[key] = {
+      skillKey: typeof item.skillKey === "string" && item.skillKey.trim() ? item.skillKey.trim().slice(0, 120) : key,
+      ...(typeof item.label === "string" && item.label.trim() ? { label: item.label.trim().slice(0, 60) } : {}),
+      skillClipId: safeClipRef(item.skillClipId, clipIds),
+      deliveryType: item.deliveryType != null ? parseDeliveryType(item.deliveryType) : "straight",
+      arcHeight: item.arcHeight != null ? parseArcHeight(item.arcHeight) : 120,
+      flightMs: item.flightMs !== undefined ? parseFlightMs(item.flightMs) : null,
+      projectileFrame: item.projectileFrame != null ? parseFrameNumber(item.projectileFrame, "飞出物对齐") : 1,
+      projectileShiftMs: item.projectileShiftMs != null ? parseShift(item.projectileShiftMs, "飞出物早晚") : 0,
+      hitMode: item.hitMode != null ? parseHitMode(item.hitMode) : "attackFrame",
+      hitFrame: item.hitFrame != null ? parseFrameNumber(item.hitFrame, "命中对齐") : 1,
+      hitShiftMs: item.hitShiftMs != null ? parseShift(item.hitShiftMs, "命中早晚") : 0,
+      impactOffsetMs: item.impactOffsetMs != null ? parseShift(item.impactOffsetMs, "爆开早晚") : 0,
+      numberOffsetMs: item.numberOffsetMs != null ? parseShift(item.numberOffsetMs, "演示数字早晚") : 0,
+      defenderHitOffsetMs: item.defenderHitOffsetMs != null ? parseShift(item.defenderHitOffsetMs, "受击早晚") : 0,
+      hitFeel: parseHitFeel(item.hitFeel),
+    };
+  }
+  return out;
+}
+
+function parseDuelFighterPreset(input: unknown, fallbackName: string): DuelFighterPreset {
+  const body = asRecord(input);
+  return {
+    actorKey: parseOptionalKey(body.actorKey),
+    name: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 40) : fallbackName,
+    maxHp: parseIntRange(body.maxHp, 1, 9999999, 1200, "生命值"),
+    attackPower: parseIntRange(body.attackPower, 1, 999999, 150, "攻击力"),
+    intervalMs: parseIntRange(body.intervalMs, 300, 10000, 1500, "出手间隔"),
+    basicSkillKey: parseOptionalKey(body.basicSkillKey),
+    ultSkillKey: parseOptionalKey(body.ultSkillKey),
+  };
+}
+
+function parseDuelPreset(input: unknown): DuelPreset {
+  const body = asRecord(input);
+  return {
+    left: parseDuelFighterPreset(body.left, "我方弟子"),
+    right: parseDuelFighterPreset(body.right, "妖兽 Boss"),
+  };
 }
 
 function asRecord(input: unknown): Record<string, unknown> {

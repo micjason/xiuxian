@@ -10,8 +10,8 @@ import { keyedPng } from "../animation/frames.js";
 import { assertUploadSize } from "../animation/store.js";
 import { parseDocument, parseKeepIds } from "./document.js";
 import { assertClipFiles, clipDirectory, frameFile, pruneClipDirectories, readDraft, writeDraft } from "./store.js";
-import { eq } from "drizzle-orm";
-import { contentGlobals } from "../../db/schema.js";
+import { asc, eq } from "drizzle-orm";
+import { contentGlobals, contentRealms, contentSkills, contentStages, contentTrialPuppets } from "../../db/schema.js";
 import { bumpContentVersion } from "../content/snapshot.js";
 import { tuningOf } from "../content/tuning.js";
 import { clientPlayback, DEFAULT_FRAME_MS, type PreviewClip, type PreviewFrame } from "./strike.js";
@@ -19,6 +19,88 @@ import { clientPlayback, DEFAULT_FRAME_MS, type PreviewClip, type PreviewFrame }
 type Upload = { filename: string; bytes: Buffer };
 
 export async function registerBattlePreviewRoutes(app: FastifyInstance, deps: { db: Db; now: () => Date }): Promise<void> {
+  app.get("/admin/battle-preview/catalog", async () => {
+    const [realms, stages, skills, puppets] = await Promise.all([
+      dbSafe(() => deps.db.select().from(contentRealms).orderBy(asc(contentRealms.sortOrder))),
+      dbSafe(() => deps.db.select().from(contentStages).orderBy(asc(contentStages.sortOrder))),
+      dbSafe(() => deps.db.select().from(contentSkills).orderBy(asc(contentSkills.displayName))),
+      dbSafe(() => deps.db.select().from(contentTrialPuppets)),
+    ]);
+
+    const characters = [
+      { key: "player:default", name: "主角（通用默认）", group: "默认主角", hp: 1200, attack: 180, intervalMs: 1400 },
+      ...realms.map((r) => ({
+        key: `realm:${r.slug}`,
+        name: `境界·${r.displayName}`,
+        group: "境界主角",
+        hp: Math.max(100, Math.round(r.baseHp || 1200)),
+        attack: Math.max(10, Math.round(r.baseAttack || 180)),
+        intervalMs: Math.max(500, Math.round((r.baseInterval || 1.4) * 1000)),
+      })),
+    ];
+
+    const opponents: { key: string; name: string; group: string; hp: number; attack: number; intervalMs: number }[] = [];
+    for (const s of stages) {
+      const stageBosses = Array.isArray(s.bosses) ? s.bosses : [];
+      if (stageBosses.length > 0) {
+        stageBosses.forEach((b, idx) => {
+          opponents.push({
+            key: `boss:${s.slug}:${idx}`,
+            name: `${b.name || s.bossName || s.displayName}（${s.displayName}）`,
+            group: "关卡首领",
+            hp: Math.max(100, Math.round(b.hp || s.bossHp || 1800)),
+            attack: Math.max(10, Math.round(b.attack || s.bossAttack || 140)),
+            intervalMs: Math.max(500, Math.round((b.interval || s.bossInterval || 1.8) * 1000)),
+          });
+        });
+      } else if (s.bossName) {
+        opponents.push({
+          key: `boss:${s.slug}:0`,
+          name: `${s.bossName}（${s.displayName}）`,
+          group: "关卡首领",
+          hp: Math.max(100, Math.round(s.bossHp || 1800)),
+          attack: Math.max(10, Math.round(s.bossAttack || 140)),
+          intervalMs: Math.max(500, Math.round((s.bossInterval || 1.8) * 1000)),
+        });
+      }
+      const stageMonsters = Array.isArray(s.monsters) ? s.monsters : [];
+      stageMonsters.forEach((m, idx) => {
+        opponents.push({
+          key: `monster:${s.slug}:${idx}`,
+          name: `${m.name}（${s.displayName}）`,
+          group: "关卡小怪",
+          hp: Math.max(100, Math.round(m.hp || 900)),
+          attack: Math.max(10, Math.round(m.attack || 90)),
+          intervalMs: Math.max(500, Math.round((m.interval || 1.6) * 1000)),
+        });
+      });
+    }
+    for (const p of puppets) {
+      opponents.push({
+        key: `puppet:${p.slug}`,
+        name: `假人·${p.displayName}`,
+        group: "试炼假人",
+        hp: Math.max(100, Math.round(p.hp || 1500)),
+        attack: Math.max(10, Math.round(p.attack || 120)),
+        intervalMs: Math.max(500, Math.round((p.interval || 1.6) * 1000)),
+      });
+    }
+
+    const skillItems = [
+      { key: "skill:basic", name: "普通攻击（默认）", group: "基础招式", multiplier: 1, fxType: "slash", castMode: "auto" },
+      ...skills.map((sk) => ({
+        key: `skill:${sk.slug}`,
+        name: sk.displayName,
+        group: sk.castMode === "passive" ? "被动技能" : "主动技能",
+        multiplier: Math.max(0.5, Math.round(((sk.damageMultBp || 10000) / 10000) * 100) / 100),
+        fxType: sk.fxType ?? "slash",
+        castMode: sk.castMode ?? "auto",
+      })),
+    ];
+
+    return { characters, opponents, skills: skillItems };
+  });
+
   app.get("/admin/battle-preview/draft", async () => {
     const row = await readDraft(deps.db);
     return { draft: row?.document ?? null, updatedAt: row?.updatedAt ?? null };
@@ -29,7 +111,15 @@ export async function registerBattlePreviewRoutes(app: FastifyInstance, deps: { 
     const playback = clientPlayback(row?.document ?? null);
     const [globals] = await deps.db.select().from(contentGlobals).where(eq(contentGlobals.id, 1)).limit(1);
     if (!globals) throw new AppError("INVALID_INPUT", "请先新建境界");
-    const tuning = { ...tuningOf(globals.tuning), actors: { playback, publishedAt: deps.now().toISOString() } };
+    const tuning = {
+      ...tuningOf(globals.tuning),
+      actors: {
+        playback,
+        actorProfiles: row?.document.actorProfiles ?? {},
+        skillProfiles: row?.document.skillProfiles ?? {},
+        publishedAt: deps.now().toISOString(),
+      },
+    };
     await deps.db.update(contentGlobals).set({ tuning, updatedAt: deps.now(), updatedBy: request.actor?.actorId ?? null }).where(eq(contentGlobals.id, 1));
     const version = await bumpContentVersion(deps.db);
     return { version, playback };
@@ -165,5 +255,13 @@ async function keyFrames(dir: string, names: string[]): Promise<void> {
     const file = path.join(dir, name);
     const keyed = await keyedPng(await readFile(file));
     await writeFile(file, keyed);
+  }
+}
+
+async function dbSafe<T>(fn: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await fn();
+  } catch {
+    return [];
   }
 }

@@ -8,6 +8,7 @@
       </el-radio-group>
       <span v-if="characterName" class="who">当前角色：{{ characterName }}</span>
       <span class="spacer"></span>
+      <el-button v-if="mode === 'organize'" size="small" :disabled="undoStack.length === 0" @click="undoLast">撤销 (Ctrl+Z)</el-button>
       <el-tag :type="dirty ? 'warning' : everSaved ? 'success' : 'info'" effect="plain">{{ statusText }}</el-tag>
       <el-button type="primary" :disabled="!dirty || saving || !loaded" :loading="saving" data-testid="save-draft" @click="saveDraft">保存草稿</el-button>
       <el-button :disabled="saving || !loaded" :loading="publishing" data-testid="publish-actors" @click="publishActors">发布到游戏</el-button>
@@ -46,10 +47,34 @@
             @click="selectClip(clip.id)"
           >
             <div class="clip-head">
-              <strong>{{ clip.name }}</strong>
-              <button type="button" class="danger-text" @click.stop="deleteClip(clip)">删除</button>
+              <template v-if="renamingClipId === clip.id">
+                <el-input
+                  v-model="renameDraft"
+                  size="small"
+                  maxlength="40"
+                  @click.stop
+                  @keydown.enter="commitRename(clip)"
+                  @blur="commitRename(clip)"
+                />
+              </template>
+              <strong v-else @dblclick.stop="startRename(clip)">{{ clip.name }}</strong>
+              <span class="clip-ops">
+                <button type="button" class="link-text" @click.stop="startRename(clip)">改名</button>
+                <button type="button" class="danger-text" @click.stop="deleteClip(clip)">删除</button>
+              </span>
             </div>
-            <span>已抽 {{ clip.frames.length }} 帧</span>
+            <div class="clip-meta-row" @click.stop>
+              <el-select :model-value="clipCategoryOf(clip)" size="small" style="width: 82px" @change="setClipCategory(clip, $event)">
+                <el-option value="character" label="人物" />
+                <el-option value="boss" label="Boss" />
+                <el-option value="skill" label="技能" />
+              </el-select>
+              <el-select :model-value="clip.facing ?? 'right'" size="small" style="width: 84px" @change="setClipFacing(clip, $event)">
+                <el-option value="right" label="原图朝右" />
+                <el-option value="left" label="原图朝左" />
+              </el-select>
+              <span>{{ clip.frames.length }} 帧</span>
+            </div>
             <div class="role-tags">
               <button type="button" class="role" :class="{ on: clip.id === doc.characterClipId }" @click.stop="setCharacter(clip.id)">
                 {{ clip.id === doc.characterClipId ? "当前角色" : "设为当前角色" }}
@@ -69,15 +94,22 @@
         <section class="col-main">
           <div class="panel-title">
             <strong>画面检查（不是游戏屏幕）</strong>
-            <el-switch v-model="onion" :disabled="visibleCount < 2" active-text="洋葱皮" />
+            <div class="panel-tools">
+              <el-radio-group v-model="checkBgTheme" size="small">
+                <el-radio-button value="checker">棋盘格</el-radio-button>
+                <el-radio-button value="grass">草地</el-radio-button>
+                <el-radio-button value="dark">深色</el-radio-button>
+              </el-radio-group>
+              <el-switch v-model="onion" :disabled="visibleCount < 2" active-text="洋葱皮" />
+            </div>
           </div>
           <div v-if="!selectedClip" class="empty">
             <p>还没有画面。上传一段视频或一组图片，抽出一格格画面，再指定哪些是待机、出招、受击。</p>
             <el-button type="primary" @click="openUpload">上传素材</el-button>
           </div>
           <template v-else>
-            <canvas ref="checkCanvas" class="check" width="640" height="320" data-testid="check-canvas"></canvas>
-            <p class="hint">2:1 棋盘格，用来看破图、抖动和透明边。当前是检查画布，不是游戏屏幕。{{ organizeStatus }}</p>
+            <canvas ref="checkCanvas" class="check" width="840" height="480" data-testid="check-canvas"></canvas>
+            <p class="hint">快捷键：空格播放/暂停 · 左右方向键切帧 · 1-5 快速标动作 · H 隐藏/显示 · Ctrl+Z 撤销。{{ organizeStatus }}</p>
           </template>
         </section>
 
@@ -117,130 +149,347 @@
           </div>
         </div>
         <aside class="preview-side">
-          <div class="transport">
-            <el-button @click="restartStrike">重新开始</el-button>
-            <el-button :disabled="beatAtStart" @click="stepBeat(-1)">上一拍</el-button>
-            <el-button type="primary" :disabled="doc.clips.length === 0" @click="strikePlaying = !strikePlaying">{{ strikePlaying ? "暂停" : "播放" }}</el-button>
-            <el-button :disabled="beatAtEnd" @click="stepBeat(1)">下一拍</el-button>
-            <el-switch v-model="strikeLoop" active-text="循环" />
-          </div>
-          <p class="hint">对齐到「{{ currentEventLabel }}」</p>
-          <div>
-            <p class="hint">人物</p>
-            <el-select filterable :model-value="doc.characterClipId ?? ''" placeholder="选一套人物" @change="pickCharacter">
-              <el-option v-for="clip in characterChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
-            </el-select>
-          </div>
-          <div>
-            <p class="hint">技能</p>
-            <el-select filterable :model-value="doc.skillClipId ?? ''" placeholder="选一套技能" @change="pickSkill">
-              <el-option v-for="clip in skillChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
-            </el-select>
-          </div>
-          <div>
-            <p class="hint">Boss</p>
-            <el-select filterable :model-value="doc.opponentClipId ?? ''" placeholder="选一只 Boss" @change="pickBoss">
-              <el-option v-for="clip in bossChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
-            </el-select>
-          </div>
-          <div>
-            <p class="hint">谁出招</p>
-            <el-radio-group v-model="doc.attackerSide" class="stack">
-              <el-radio value="left">左边打右边</el-radio>
-              <el-radio value="right">右边打左边</el-radio>
+          <div class="preview-subtabs">
+            <el-radio-group v-model="previewTab" size="small">
+              <el-radio-button value="strike">单招对拍</el-radio-button>
+              <el-radio-button value="duel">完整对战</el-radio-button>
+            </el-radio-group>
+            <el-radio-group v-model="playbackSpeed" size="small">
+              <el-radio-button :value="1">1x</el-radio-button>
+              <el-radio-button :value="2">2x</el-radio-button>
+              <el-radio-button :value="3">3x</el-radio-button>
             </el-radio-group>
           </div>
-          <div>
-            <p class="hint">{{ characterPlace }}</p>
-            <el-radio-group v-model="doc.characterSide" class="stack">
-              <el-radio value="left">当前角色站左</el-radio>
-              <el-radio value="right">当前角色站右</el-radio>
-            </el-radio-group>
+
+          <div class="stage-options">
+            <el-select v-model="bgTheme" size="small" style="width: 112px">
+              <el-option value="grass" label="背景：草地" />
+              <el-option value="cave" label="背景：洞府" />
+              <el-option value="dark" label="背景：纯灰" />
+            </el-select>
+            <el-switch v-model="soundMuted" active-text="静音" />
+            <el-switch v-model="showPhone" active-text="手机框" />
+            <el-switch v-model="showMockUi" active-text="模拟界面" />
+            <el-switch v-if="previewTab === 'strike'" v-model="showMarks" active-text="标记" />
           </div>
-          <div>
-            <p class="hint">演示数字</p>
-            <el-input v-model="doc.demoNumber" maxlength="8" data-testid="demo-number" />
-            <p class="hint">{{ opponentPlace }}</p>
-          </div>
-          <div class="ready-inline">
-            <p v-for="item in readiness" :key="item.label" class="ready">
-              <span>{{ item.label }}</span>
-              <em :class="{ lack: item.lack }">{{ item.text }}</em>
-            </p>
-          </div>
-          <el-switch v-model="showPhone" active-text="显示手机框" />
-          <el-switch v-model="showMarks" active-text="显示对拍标记" />
-          <button
-            v-for="event in plan.events"
-            :key="event.id"
-            type="button"
-            class="event-row"
-            :class="{ on: event.id === selectedEvent }"
-            @click="jumpTo(event.id)"
-          >
-            <span>{{ event.label }}</span>
-            <em v-if="event.skipped">无素材，将跳过</em>
-          </button>
-          <div class="align">
-            <p>{{ alignText }}</p>
-            <template v-if="selectedEvent === 'projectile' || selectedEvent === 'hit'">
-              <div class="duration">
-                <span>对齐到出招第</span>
-                <el-input-number :model-value="alignFrame" :min="1" :max="96" :step="1" @change="setAlignFrame" />
-                <span>帧</span>
+
+          <template v-if="previewTab === 'strike'">
+            <div class="profile-box">
+              <div class="profile-head">
+                <strong>独立档案绑定（每个角色/Boss/技能各自保存）</strong>
               </div>
-              <el-button v-if="selectedEvent === 'hit'" size="small" @click="toggleHitMode">
-                {{ doc.hitMode === "projectileArrive" ? "改成对齐到出招某一帧" : "改成对齐到飞出物到达对方" }}
-              </el-button>
-            </template>
-            <div v-else-if="offsetEvent" class="duration">
-              <span>相对命中</span>
-              <el-input-number :model-value="offsetValue" :min="-60000" :max="60000" :step="10" @change="setOffset" />
-              <span>毫秒</span>
+              <div class="profile-row">
+                <span>人物档位</span>
+                <el-select filterable :model-value="doc.activeCharacterKey ?? 'player:default'" size="small" @change="onSelectCharacterProfile">
+                  <el-option v-for="item in allCharacterOptions" :key="item.key" :label="item.name" :value="item.key" />
+                </el-select>
+                <el-button size="small" @click="createCustomProfile('character')">+ 新建</el-button>
+              </div>
+              <div class="profile-row">
+                <span>Boss档位</span>
+                <el-select filterable :model-value="doc.activeOpponentKey ?? ''" placeholder="选一只游戏怪物/Boss" size="small" @change="onSelectOpponentProfile">
+                  <el-option v-for="item in allOpponentOptions" :key="item.key" :label="item.name" :value="item.key" />
+                </el-select>
+                <el-button size="small" @click="createCustomProfile('opponent')">+ 新建</el-button>
+              </div>
+              <div class="profile-row">
+                <span>技能档位</span>
+                <el-select filterable :model-value="doc.activeSkillKey ?? 'skill:basic'" size="small" @change="onSelectSkillProfile">
+                  <el-option v-for="item in allSkillOptions" :key="item.key" :label="item.name" :value="item.key" />
+                </el-select>
+                <el-button size="small" @click="createCustomProfile('skill')">+ 新建</el-button>
+              </div>
             </div>
-          </div>
-          <div class="timeline" data-testid="strike-timeline">
-            <div class="band">
-              <span>攻击方</span>
-              <div ref="timeTrack" class="track" @pointerdown="scrub">
+
+            <div class="transport">
+              <el-button @click="restartStrike">重新开始</el-button>
+              <el-button :disabled="beatAtStart" @click="stepBeat(-1)">上一拍</el-button>
+              <el-button type="primary" :disabled="doc.clips.length === 0" @click="strikePlaying = !strikePlaying">{{ strikePlaying ? "暂停" : "播放" }}</el-button>
+              <el-button :disabled="beatAtEnd" @click="stepBeat(1)">下一拍</el-button>
+              <el-switch v-model="strikeLoop" active-text="循环" />
+            </div>
+            <p class="hint">对齐到「{{ currentEventLabel }}」</p>
+            <div class="actor-grid">
+              <div>
+                <p class="hint">人物画面素材</p>
+                <el-select filterable :model-value="doc.characterClipId ?? ''" placeholder="选一套人物" @change="pickCharacter">
+                  <el-option v-for="clip in characterChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+                </el-select>
+              </div>
+              <div>
+                <p class="hint">Boss 画面素材</p>
+                <el-select filterable :model-value="doc.opponentClipId ?? ''" placeholder="选一只 Boss" @change="pickBoss">
+                  <el-option v-for="clip in bossChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+                </el-select>
+              </div>
+            </div>
+            <div v-if="selectedCharacterClip || selectedOpponentClip" class="transform-box">
+              <p class="hint">体型大小与站位微调（站在右边会自动转身朝左）</p>
+              <div v-if="selectedCharacterClip" class="transform-row">
+                <span>人物</span>
+                <el-input-number :model-value="selectedCharacterClip.scale ?? 1" :min="0.3" :max="3" :step="0.1" size="small" @change="setClipScale(selectedCharacterClip, $event)" />
+                <el-input-number :model-value="selectedCharacterClip.offsetX ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedCharacterClip, 'x', $event)" />
+                <el-input-number :model-value="selectedCharacterClip.offsetY ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedCharacterClip, 'y', $event)" />
+                <el-button size="small" @click="toggleClipFacing(selectedCharacterClip)">{{ (selectedCharacterClip.facing ?? 'right') === 'right' ? '朝右' : '朝左' }}</el-button>
+              </div>
+              <div v-if="selectedOpponentClip && selectedOpponentClip.id !== selectedCharacterClip?.id" class="transform-row">
+                <span>对手</span>
+                <el-input-number :model-value="selectedOpponentClip.scale ?? 1" :min="0.3" :max="3" :step="0.1" size="small" @change="setClipScale(selectedOpponentClip, $event)" />
+                <el-input-number :model-value="selectedOpponentClip.offsetX ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedOpponentClip, 'x', $event)" />
+                <el-input-number :model-value="selectedOpponentClip.offsetY ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedOpponentClip, 'y', $event)" />
+                <el-button size="small" @click="toggleClipFacing(selectedOpponentClip)">{{ (selectedOpponentClip.facing ?? 'right') === 'right' ? '朝右' : '朝左' }}</el-button>
+              </div>
+            </div>
+            <div>
+              <p class="hint">技能特效与投放方式</p>
+              <el-select filterable :model-value="doc.skillClipId ?? ''" placeholder="选一套技能" @change="pickSkill">
+                <el-option v-for="clip in skillChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+              </el-select>
+              <div v-if="selectedSkillClip" class="skill-delivery">
+                <el-select :model-value="selectedSkillClip.deliveryType ?? 'straight'" size="small" @change="setSkillDelivery(selectedSkillClip, $event)">
+                  <el-option v-for="(label, key) in deliveryLabels" :key="key" :value="key" :label="label" />
+                </el-select>
+                <div v-if="(selectedSkillClip.deliveryType ?? 'straight') === 'arc'" class="duration">
+                  <span>弧度</span>
+                  <el-input-number :model-value="selectedSkillClip.arcHeight ?? 120" :min="0" :max="400" :step="20" size="small" @change="setSkillArc(selectedSkillClip, $event)" />
+                </div>
+                <div v-if="(selectedSkillClip.deliveryType ?? 'straight') === 'straight' || selectedSkillClip.deliveryType === 'arc'" class="duration">
+                  <span>飞行毫秒</span>
+                  <el-input-number :model-value="selectedSkillClip.flightMs ?? 330" :min="80" :max="3000" :step="30" size="small" @change="setSkillFlightMs(selectedSkillClip, $event)" />
+                </div>
+              </div>
+            </div>
+
+            <div class="hitfeel-box">
+              <div class="profile-head">
+                <strong>打击感与音效（仅作用于当前技能档）</strong>
+                <el-switch :model-value="currentHitFeel.hitFlash" size="small" active-text="受击闪白" @change="updateHitFeel('hitFlash', Boolean($event))" />
+              </div>
+              <div class="hitfeel-grid">
+                <label>
+                  <span>顿帧(毫秒)</span>
+                  <el-input-number :model-value="currentHitFeel.hitstopMs" :min="0" :max="300" :step="10" size="small" @change="updateHitFeel('hitstopMs', $event ?? 0)" />
+                </label>
+                <label>
+                  <span>震屏强度</span>
+                  <el-input-number :model-value="currentHitFeel.shakeIntensity" :min="0" :max="40" :step="2" size="small" @change="updateHitFeel('shakeIntensity', $event ?? 0)" />
+                </label>
+                <label>
+                  <span>震屏时长</span>
+                  <el-input-number :model-value="currentHitFeel.shakeDurationMs" :min="0" :max="500" :step="20" size="small" @change="updateHitFeel('shakeDurationMs', $event ?? 180)" />
+                </label>
+              </div>
+              <div class="sfx-row">
+                <span>出招音效</span>
+                <el-select :model-value="currentHitFeel.castSfx" size="small" @change="updateHitFeel('castSfx', $event)">
+                  <el-option v-for="(label, key) in sfxLabels" :key="key" :value="key" :label="label" />
+                </el-select>
+                <el-button size="small" :disabled="currentHitFeel.castSfx === 'none'" @click="testSfx(currentHitFeel.castSfx)">试听</el-button>
+              </div>
+              <div class="sfx-row">
+                <span>命中音效</span>
+                <el-select :model-value="currentHitFeel.hitSfx" size="small" @change="updateHitFeel('hitSfx', $event)">
+                  <el-option v-for="(label, key) in sfxLabels" :key="key" :value="key" :label="label" />
+                </el-select>
+                <el-button size="small" :disabled="currentHitFeel.hitSfx === 'none'" @click="testSfx(currentHitFeel.hitSfx)">试听</el-button>
+              </div>
+            </div>
+            <div>
+              <p class="hint">谁出招</p>
+              <el-radio-group v-model="doc.attackerSide" class="stack">
+                <el-radio value="left">左边打右边</el-radio>
+                <el-radio value="right">右边打左边</el-radio>
+              </el-radio-group>
+            </div>
+            <div>
+              <p class="hint">{{ characterPlace }}</p>
+              <el-radio-group v-model="doc.characterSide" class="stack">
+                <el-radio value="left">当前角色站左</el-radio>
+                <el-radio value="right">当前角色站右</el-radio>
+              </el-radio-group>
+            </div>
+            <div>
+              <p class="hint">演示数字</p>
+              <el-input v-model="doc.demoNumber" maxlength="8" data-testid="demo-number" />
+              <p class="hint">{{ opponentPlace }}</p>
+            </div>
+            <div class="ready-inline">
+              <p v-for="item in readiness" :key="item.label" class="ready">
+                <span>{{ item.label }}</span>
+                <em :class="{ lack: item.lack }">{{ item.text }}</em>
+              </p>
+            </div>
+            <button
+              v-for="event in plan.events"
+              :key="event.id"
+              type="button"
+              class="event-row"
+              :class="{ on: event.id === selectedEvent }"
+              @click="jumpTo(event.id)"
+            >
+              <span>{{ event.label }}</span>
+              <em v-if="event.skipped">无素材，将跳过</em>
+            </button>
+            <div class="align">
+              <p>{{ alignText }}</p>
+              <template v-if="selectedEvent === 'projectile' || selectedEvent === 'hit'">
+                <div class="duration">
+                  <span>对齐到出招第</span>
+                  <el-input-number :model-value="alignFrame" :min="1" :max="96" :step="1" @change="setAlignFrame" />
+                  <span>帧</span>
+                </div>
+                <el-button v-if="selectedEvent === 'hit'" size="small" @click="toggleHitMode">
+                  {{ doc.hitMode === "projectileArrive" ? "改成对齐到出招某一帧" : "改成对齐到飞出物到达对方" }}
+                </el-button>
+              </template>
+              <div v-else-if="offsetEvent" class="duration">
+                <span>相对命中</span>
+                <el-input-number :model-value="offsetValue" :min="-60000" :max="60000" :step="10" @change="setOffset" />
+                <span>毫秒</span>
+              </div>
+            </div>
+            <div class="timeline" data-testid="strike-timeline">
+              <div class="band">
+                <span>攻击方</span>
+                <div ref="timeTrack" class="track" @pointerdown="scrub">
+                  <button
+                    v-for="(block, index) in attackerBands"
+                    :key="`a-${index}`"
+                    type="button"
+                    class="block"
+                    :class="block.tone"
+                    :style="bandStyle(block)"
+                    @pointerdown.stop="block.tone === 'attack' ? beginDrag('attackStart', $event) : undefined"
+                  >
+                    {{ block.label }}
+                  </button>
+                  <i class="head" :style="{ left: headLeft }"></i>
+                </div>
+              </div>
+              <div class="band">
+                <span>受击方</span>
+                <div class="track">
+                  <button v-for="(block, index) in defenderBands" :key="`d-${index}`" type="button" class="block" :class="block.tone" :style="bandStyle(block)">
+                    {{ block.label }}
+                  </button>
+                  <i class="head" :style="{ left: headLeft }"></i>
+                </div>
+              </div>
+              <div class="markers">
                 <button
-                  v-for="(block, index) in attackerBands"
-                  :key="`a-${index}`"
+                  v-for="event in markerEvents"
+                  :key="event.id"
                   type="button"
-                  class="block"
-                  :class="block.tone"
-                  :style="bandStyle(block)"
-                  @pointerdown.stop="block.tone === 'attack' ? beginDrag('attackStart', $event) : undefined"
+                  class="marker"
+                  :class="{ skip: event.skipped, on: event.id === selectedEvent }"
+                  :style="{ left: markerLeft(event.timeMs) }"
+                  @pointerdown.stop="beginDrag(event.id, $event)"
+                  @click.stop="jumpTo(event.id)"
                 >
-                  {{ block.label }}
+                  {{ markerWord(event.id) }}
                 </button>
-                <i class="head" :style="{ left: headLeft }"></i>
               </div>
             </div>
-            <div class="band">
-              <span>受击方</span>
-              <div class="track">
-                <button v-for="(block, index) in defenderBands" :key="`d-${index}`" type="button" class="block" :class="block.tone" :style="bandStyle(block)">
-                  {{ block.label }}
-                </button>
-                <i class="head" :style="{ left: headLeft }"></i>
+          </template>
+
+          <template v-else>
+            <div class="transport">
+              <el-button type="primary" @click="startDuel">{{ duelPlaying ? "重新开打" : "开始对战" }}</el-button>
+              <el-button @click="duelPlaying = !duelPlaying">{{ duelPlaying ? "暂停" : "继续" }}</el-button>
+              <el-switch v-model="duelLoop" active-text="循环" />
+            </div>
+            <p class="hint">进度：{{ Math.round(duelPlayhead / 100) / 10 }}s / {{ Math.round(duelTimeline.durationMs / 100) / 10 }}s · 预计胜方：{{ duelTimeline.winner === "left" ? duelLeft.name : duelRight.name }}</p>
+            <el-slider v-model="duelPlayhead" :min="0" :max="Math.max(duelTimeline.durationMs, 1)" :show-tooltip="false" @input="duelPlaying = false" />
+
+            <div class="duel-card">
+              <strong>左方（我方主角）</strong>
+              <div class="duel-row">
+                <span>档案</span>
+                <el-select filterable :model-value="duelLeft.actorKey ?? ''" placeholder="选人物档位" size="small" @change="pickDuelActor('left', $event)">
+                  <el-option v-for="item in allCharacterOptions" :key="item.key" :label="item.name" :value="item.key" />
+                </el-select>
+              </div>
+              <div class="duel-row">
+                <span>画面</span>
+                <el-select filterable :model-value="duelLeft.clipId ?? ''" size="small" @change="duelLeft.clipId = $event || null">
+                  <el-option v-for="clip in characterChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+                </el-select>
+              </div>
+              <div class="duel-row">
+                <span>血量 / 攻击</span>
+                <el-input-number v-model="duelLeft.maxHp" :min="100" :max="999999" :step="100" size="small" />
+                <el-input-number v-model="duelLeft.attackPower" :min="10" :max="99999" :step="20" size="small" />
+              </div>
+              <div class="duel-row">
+                <span>出手间隔(毫秒)</span>
+                <el-input-number v-model="duelLeft.intervalMs" :min="500" :max="5000" :step="100" size="small" />
+              </div>
+              <div class="duel-row">
+                <span>普攻档位</span>
+                <el-select filterable :model-value="duelLeft.skills[0]?.skillKey ?? ''" placeholder="选技能档" size="small" @change="pickDuelSkill('left', 0, $event)">
+                  <el-option v-for="sk in allSkillOptions" :key="sk.key" :label="sk.name" :value="sk.key" />
+                </el-select>
+              </div>
+              <div class="duel-row">
+                <span>大招(每3回合)</span>
+                <el-select filterable clearable :model-value="duelLeft.skills[1]?.skillKey ?? ''" placeholder="不带大招" size="small" @change="pickDuelSkill('left', 1, $event)">
+                  <el-option v-for="sk in allSkillOptions" :key="sk.key" :label="sk.name" :value="sk.key" />
+                </el-select>
               </div>
             </div>
-            <div class="markers">
-              <button
-                v-for="event in markerEvents"
-                :key="event.id"
-                type="button"
-                class="marker"
-                :class="{ skip: event.skipped, on: event.id === selectedEvent }"
-                :style="{ left: markerLeft(event.timeMs) }"
-                @pointerdown.stop="beginDrag(event.id, $event)"
-                @click.stop="jumpTo(event.id)"
-              >
-                {{ markerWord(event.id) }}
-              </button>
+
+            <div class="duel-card">
+              <strong>右方（演示 Boss）</strong>
+              <div class="duel-row">
+                <span>档案</span>
+                <el-select filterable :model-value="duelRight.actorKey ?? ''" placeholder="选 Boss 档位" size="small" @change="pickDuelActor('right', $event)">
+                  <el-option v-for="item in allOpponentOptions" :key="item.key" :label="item.name" :value="item.key" />
+                </el-select>
+              </div>
+              <div class="duel-row">
+                <span>画面</span>
+                <el-select filterable :model-value="duelRight.clipId ?? ''" size="small" @change="duelRight.clipId = $event || null">
+                  <el-option v-for="clip in bossChoices" :key="clip.id" :label="clip.name" :value="clip.id" />
+                </el-select>
+              </div>
+              <div class="duel-row">
+                <span>血量 / 攻击</span>
+                <el-input-number v-model="duelRight.maxHp" :min="100" :max="999999" :step="100" size="small" />
+                <el-input-number v-model="duelRight.attackPower" :min="10" :max="99999" :step="20" size="small" />
+              </div>
+              <div class="duel-row">
+                <span>出手间隔(毫秒)</span>
+                <el-input-number v-model="duelRight.intervalMs" :min="500" :max="5000" :step="100" size="small" />
+              </div>
+              <div class="duel-row">
+                <span>普攻档位</span>
+                <el-select filterable :model-value="duelRight.skills[0]?.skillKey ?? ''" placeholder="选技能档" size="small" @change="pickDuelSkill('right', 0, $event)">
+                  <el-option v-for="sk in allSkillOptions" :key="sk.key" :label="sk.name" :value="sk.key" />
+                </el-select>
+              </div>
+              <div class="duel-row">
+                <span>大招(每3回合)</span>
+                <el-select filterable clearable :model-value="duelRight.skills[1]?.skillKey ?? ''" placeholder="不带大招" size="small" @change="pickDuelSkill('right', 1, $event)">
+                  <el-option v-for="sk in allSkillOptions" :key="sk.key" :label="sk.name" :value="sk.key" />
+                </el-select>
+              </div>
             </div>
-          </div>
+
+            <div class="duel-log">
+              <strong>实时战报</strong>
+              <div class="duel-log-list">
+                <p
+                  v-for="ev in duelTimeline.events"
+                  :key="ev.id"
+                  :class="{ past: duelPlayhead >= ev.hitMs, active: duelPlayhead >= ev.attackStartMs && duelPlayhead < ev.numberEndMs }"
+                >
+                  <span>[{{ (ev.attackStartMs / 1000).toFixed(1) }}s]</span>
+                  <em>{{ ev.attackerSide === "left" ? duelLeft.name : duelRight.name }}</em>
+                  释放「{{ ev.skillName }}」{{ ev.isHeal ? `恢复 ${ev.amount}` : `造成 ${ev.amount} 伤害` }}
+                </p>
+              </div>
+            </div>
+          </template>
         </aside>
       </div>
 
@@ -329,23 +578,44 @@ import type { LeaveChoice } from "../../composables/tabs";
 import {
   ACTION_IDS,
   ACTION_LABEL,
+  DELIVERY_TYPE_LABEL,
+  SFX_PRESET_LABEL,
   alignLabel,
   bands,
   clipById,
+  defaultHitFeel,
   emptyDocument,
   moveEvent,
   poseAt,
+  projectilePoint,
   projectileProgress,
   resolveStrike,
+  shouldMirrorClip,
   visibleActionFrames,
   type ActionId,
   type BandBlock,
   type BattlePreviewDocument,
+  type ClipCategory,
+  type DeliveryType,
+  type HitFeelConfig,
   type PreviewClip,
   type PreviewFrame,
+  type SfxPreset,
   type Side,
   type StrikeEventId,
 } from "../../battle-preview/strike";
+import { duelPoseAt, simulateDuel, type DuelFighterConfig, type DuelPose, type DuelTimeline } from "../../battle-preview/duel";
+import { playSfx } from "../../battle-preview/sfx";
+import {
+  emptyCatalog,
+  switchActorProfile,
+  switchSkillProfile,
+  syncActiveActorToProfiles,
+  syncActiveSkillToProfiles,
+  type CatalogActor,
+  type CatalogSkill,
+  type PreviewCatalog,
+} from "../../battle-preview/profiles";
 
 const STAGE_W = 1080;
 const STAGE_H = 2340;
@@ -354,6 +624,16 @@ const DISPLAY_H = 280;
 const FEET_X: Record<Side, number> = { left: Math.round(STAGE_W * 0.23), right: Math.round(STAGE_W * 0.77) };
 
 const mode = ref<"organize" | "preview">("organize");
+const previewTab = ref<"strike" | "duel">("strike");
+const playbackSpeed = ref<1 | 2 | 3>(1);
+const soundMuted = ref(false);
+const showMockUi = ref(false);
+const bgTheme = ref<"grass" | "cave" | "dark">("grass");
+const checkBgTheme = ref<"checker" | "grass" | "dark">("checker");
+const catalog = ref<PreviewCatalog>(emptyCatalog());
+const undoStack = ref<string[]>([]);
+const renamingClipId = ref<string | null>(null);
+const renameDraft = ref("");
 const doc = ref<BattlePreviewDocument>(emptyDocument());
 const savedRaw = ref(JSON.stringify(emptyDocument()));
 const everSaved = ref(false);
@@ -401,12 +681,80 @@ let uploadXhr: XMLHttpRequest | null = null;
 let raf = 0;
 let lastTick = 0;
 let organizeElapsed = 0;
-let strikeOrigin = 0;
 let ranging = false;
 let leaveResolver: ((choice: LeaveChoice) => void) | null = null;
 
+const deliveryLabels = DELIVERY_TYPE_LABEL;
+const sfxLabels = SFX_PRESET_LABEL;
 const actionIds = ACTION_IDS;
 const actionLabel = ACTION_LABEL;
+
+const allCharacterOptions = computed<CatalogActor[]>(() => {
+  const map = new Map<string, CatalogActor>();
+  for (const item of catalog.value.characters) map.set(item.key, item);
+  for (const [key, prof] of Object.entries(doc.value.actorProfiles ?? {})) {
+    if (!map.has(key) && (key.startsWith("custom_char:") || key.startsWith("player:") || key.startsWith("realm:"))) {
+      map.set(key, { key, name: prof.label || key, group: "自定义人物", hp: 1200, attack: 180, intervalMs: 1400 });
+    }
+  }
+  return [...map.values()];
+});
+
+const allOpponentOptions = computed<CatalogActor[]>(() => {
+  const map = new Map<string, CatalogActor>();
+  for (const item of catalog.value.opponents) map.set(item.key, item);
+  for (const [key, prof] of Object.entries(doc.value.actorProfiles ?? {})) {
+    if (!map.has(key) && (key.startsWith("custom_boss:") || key.startsWith("boss:") || key.startsWith("monster:") || key.startsWith("puppet:"))) {
+      map.set(key, { key, name: prof.label || key, group: "自定义Boss", hp: 1800, attack: 140, intervalMs: 1800 });
+    }
+  }
+  return [...map.values()];
+});
+
+const allSkillOptions = computed<CatalogSkill[]>(() => {
+  const map = new Map<string, CatalogSkill>();
+  for (const item of catalog.value.skills) map.set(item.key, item);
+  for (const [key, prof] of Object.entries(doc.value.skillProfiles ?? {})) {
+    if (!map.has(key)) {
+      map.set(key, { key, name: prof.label || key, group: "自定义技能", multiplier: 1.5, fxType: "slash", castMode: "auto" });
+    }
+  }
+  return [...map.values()];
+});
+
+const currentHitFeel = computed<HitFeelConfig>(() => ({
+  ...defaultHitFeel(),
+  ...(doc.value.hitFeel ?? {}),
+}));
+
+const duelPlaying = ref(false);
+const duelLoop = ref(false);
+const duelPlayhead = ref(0);
+const duelLeft = reactive<DuelFighterConfig>({
+  name: "我方弟子",
+  actorKey: "player:default",
+  clipId: null,
+  maxHp: 1200,
+  attackPower: 180,
+  intervalMs: 1400,
+  skills: [
+    { id: "left_basic", name: "普攻", skillKey: "skill:basic", skillClipId: null, multiplier: 1, cooldownTurns: 0 },
+    { id: "left_ult", name: "绝技", skillKey: null, skillClipId: null, multiplier: 2.2, cooldownTurns: 3 },
+  ],
+});
+const duelRight = reactive<DuelFighterConfig>({
+  name: "妖兽 Boss",
+  actorKey: null,
+  clipId: null,
+  maxHp: 1800,
+  attackPower: 140,
+  intervalMs: 1900,
+  skills: [
+    { id: "right_basic", name: "普攻", skillKey: "skill:basic", skillClipId: null, multiplier: 1, cooldownTurns: 0 },
+    { id: "right_ult", name: "妖术", skillKey: null, skillClipId: null, multiplier: 1.8, cooldownTurns: 3 },
+  ],
+});
+const duelTimeline = computed<DuelTimeline>(() => simulateDuel(doc.value, duelLeft, duelRight));
 const dirty = computed(() => loaded.value && JSON.stringify(doc.value) !== savedRaw.value);
 const statusText = computed(() => {
   if (saving.value) return "正在保存";
@@ -419,20 +767,35 @@ const banner = computed(() => {
   return mode.value === "preview" ? `${base}演示数字只看位置和出现时机，不是真实伤害。` : `${base}隐藏不会删掉这一帧，还可以再显示。`;
 });
 const selectedClip = computed(() => doc.value.clips.find((clip) => clip.id === selectedClipId.value) ?? null);
+const selectedCharacterClip = computed(() => clipById(doc.value, doc.value.characterClipId));
+const selectedOpponentClip = computed(() => clipById(doc.value, doc.value.opponentClipId));
+const selectedSkillClip = computed(() => clipById(doc.value, doc.value.skillClipId));
 const characterName = computed(() => clipById(doc.value, doc.value.characterClipId)?.name ?? "");
+
+function clipCategoryOf(clip: PreviewClip): ClipCategory {
+  if (clip.category) return clip.category;
+  if (clip.name.startsWith("Boss·")) return "boss";
+  if (clip.name.startsWith("技能·") || clip.frames.some((frame) => frame.action === "projectile" || frame.action === "impact")) {
+    return "skill";
+  }
+  return "character";
+}
+
 const characterChoices = computed(() =>
-  doc.value.clips.filter(
-    (clip) =>
-      clip.name.startsWith("人物·") ||
-      (!clip.name.startsWith("Boss·") &&
-        !clip.name.startsWith("技能·") &&
-        clip.frames.some((frame) => frame.action === "idle" || frame.action === "attack")),
-  ),
+  doc.value.clips.filter((clip) => {
+    const cat = clipCategoryOf(clip);
+    return cat === "character" || (cat !== "skill" && clip.frames.some((frame) => frame.action === "idle" || frame.action === "attack"));
+  }),
 );
-const bossChoices = computed(() => doc.value.clips.filter((clip) => clip.name.startsWith("Boss·")));
+const bossChoices = computed(() =>
+  doc.value.clips.filter((clip) => {
+    const cat = clipCategoryOf(clip);
+    return cat === "boss" || cat === "character";
+  }),
+);
 const skillChoices = computed(() =>
   doc.value.clips.filter(
-    (clip) => clip.name.startsWith("技能·") || clip.frames.some((frame) => frame.action === "projectile" || frame.action === "impact"),
+    (clip) => clipCategoryOf(clip) === "skill" || clip.frames.some((frame) => frame.action === "projectile" || frame.action === "impact"),
   ),
 );
 const playable = computed(() => {
@@ -538,16 +901,19 @@ function selectClip(id: string): void {
 
 function pickCharacter(id: string): void {
   doc.value.characterClipId = id;
+  syncActiveActorToProfiles(doc.value, "character");
   restartStrike();
 }
 
 function pickSkill(id: string): void {
   doc.value.skillClipId = id;
+  syncActiveSkillToProfiles(doc.value);
   restartStrike();
 }
 
 function pickBoss(id: string): void {
   doc.value.opponentClipId = id;
+  syncActiveActorToProfiles(doc.value, "opponent");
   restartStrike();
 }
 
@@ -606,9 +972,214 @@ function clearSelection(): void {
   selectedFrameIds.value = [];
 }
 
+function pushUndo(): void {
+  undoStack.value.push(JSON.stringify(doc.value));
+  if (undoStack.value.length > 30) undoStack.value.shift();
+}
+
+function undoLast(): void {
+  const prev = undoStack.value.pop();
+  if (!prev) return;
+  doc.value = JSON.parse(prev) as BattlePreviewDocument;
+  ElMessage.info("已撤销上一步操作");
+}
+
+function startRename(clip: PreviewClip): void {
+  renamingClipId.value = clip.id;
+  renameDraft.value = clip.name;
+}
+
+function commitRename(clip: PreviewClip): void {
+  if (renamingClipId.value !== clip.id) return;
+  const trimmed = renameDraft.value.trim().slice(0, 40);
+  renamingClipId.value = null;
+  if (!trimmed || trimmed === clip.name) return;
+  pushUndo();
+  clip.name = trimmed;
+}
+
+function setClipCategory(clip: PreviewClip, category: ClipCategory): void {
+  pushUndo();
+  clip.category = category;
+}
+
+function setClipFacing(clip: PreviewClip, facing: Side): void {
+  pushUndo();
+  clip.facing = facing;
+  syncActiveActorToProfiles(doc.value, "character");
+  syncActiveActorToProfiles(doc.value, "opponent");
+}
+
+function toggleClipFacing(clip: PreviewClip): void {
+  pushUndo();
+  clip.facing = (clip.facing ?? "right") === "right" ? "left" : "right";
+  syncActiveActorToProfiles(doc.value, "character");
+  syncActiveActorToProfiles(doc.value, "opponent");
+}
+
+function setClipScale(clip: PreviewClip, value: number | undefined): void {
+  if (value == null) return;
+  clip.scale = Math.min(3, Math.max(0.3, Math.round(value * 100) / 100));
+  syncActiveActorToProfiles(doc.value, "character");
+  syncActiveActorToProfiles(doc.value, "opponent");
+}
+
+function setClipOffset(clip: PreviewClip, axis: "x" | "y", value: number | undefined): void {
+  if (value == null) return;
+  const clamped = Math.min(400, Math.max(-400, Math.round(value)));
+  if (axis === "x") clip.offsetX = clamped;
+  else clip.offsetY = clamped;
+  syncActiveActorToProfiles(doc.value, "character");
+  syncActiveActorToProfiles(doc.value, "opponent");
+}
+
+function setSkillDelivery(clip: PreviewClip, delivery: DeliveryType): void {
+  pushUndo();
+  clip.deliveryType = delivery;
+  syncActiveSkillToProfiles(doc.value);
+}
+
+function setSkillArc(clip: PreviewClip, value: number | undefined): void {
+  if (value == null) return;
+  clip.arcHeight = Math.min(400, Math.max(0, Math.round(value)));
+  syncActiveSkillToProfiles(doc.value);
+}
+
+function setSkillFlightMs(clip: PreviewClip, value: number | undefined): void {
+  if (value == null) return;
+  clip.flightMs = Math.min(3000, Math.max(80, Math.round(value)));
+  syncActiveSkillToProfiles(doc.value);
+}
+
+function startDuel(): void {
+  syncActiveActorToProfiles(doc.value, "character");
+  syncActiveActorToProfiles(doc.value, "opponent");
+  syncActiveSkillToProfiles(doc.value);
+  if (!duelLeft.clipId) duelLeft.clipId = doc.value.characterClipId ?? characterChoices.value[0]?.id ?? null;
+  if (!duelRight.clipId) duelRight.clipId = doc.value.opponentClipId ?? bossChoices.value[0]?.id ?? duelLeft.clipId;
+  duelPlayhead.value = 0;
+  duelPlaying.value = true;
+}
+
+function onSelectCharacterProfile(key: string): void {
+  if (!key) return;
+  const meta = allCharacterOptions.value.find((item) => item.key === key);
+  switchActorProfile(doc.value, "character", key, meta?.name);
+  restartStrike();
+}
+
+function onSelectOpponentProfile(key: string): void {
+  if (!key) return;
+  const meta = allOpponentOptions.value.find((item) => item.key === key);
+  switchActorProfile(doc.value, "opponent", key, meta?.name);
+  restartStrike();
+}
+
+function onSelectSkillProfile(key: string): void {
+  if (!key) return;
+  const meta = allSkillOptions.value.find((item) => item.key === key);
+  switchSkillProfile(doc.value, key, { label: meta?.name, fxType: meta?.fxType });
+  restartStrike();
+}
+
+async function createCustomProfile(kind: "character" | "opponent" | "skill"): Promise<void> {
+  const titleMap = { character: "新建人物档案", opponent: "新建 Boss 档案", skill: "新建技能档案" };
+  try {
+    const res = await ElMessageBox.prompt("请输入档案名称：", titleMap[kind], {
+      confirmButtonText: "创建",
+      cancelButtonText: "取消",
+      inputPattern: /\S+/,
+      inputErrorMessage: "名称不能为空",
+    });
+    const label = res.value.trim().slice(0, 40);
+    const id = `${Date.now().toString(36)}`;
+    if (kind === "character") {
+      switchActorProfile(doc.value, "character", `custom_char:${id}`, label);
+    } else if (kind === "opponent") {
+      switchActorProfile(doc.value, "opponent", `custom_boss:${id}`, label);
+    } else {
+      switchSkillProfile(doc.value, `custom_skill:${id}`, { label });
+    }
+    ElMessage.success(`已创建并切换到「${label}」`);
+  } catch {
+    // 取消创建
+  }
+}
+
+function updateHitFeel<K extends keyof HitFeelConfig>(field: K, value: HitFeelConfig[K]): void {
+  const next: HitFeelConfig = { ...currentHitFeel.value, [field]: value };
+  doc.value.hitFeel = next;
+  syncActiveSkillToProfiles(doc.value);
+}
+
+function testSfx(preset: SfxPreset): void {
+  playSfx(preset);
+}
+
+function pickDuelActor(side: "left" | "right", key: string): void {
+  if (!key) return;
+  const target = side === "left" ? duelLeft : duelRight;
+  const list = side === "left" ? allCharacterOptions.value : allOpponentOptions.value;
+  const meta = list.find((item) => item.key === key);
+  const prof = doc.value.actorProfiles?.[key];
+  target.actorKey = key;
+  if (meta) {
+    target.name = meta.name.split("（")[0] || meta.name;
+    target.maxHp = meta.hp;
+    target.attackPower = meta.attack;
+    target.intervalMs = meta.intervalMs;
+  }
+  if (prof?.clipId) target.clipId = prof.clipId;
+  syncDuelPresetToDoc();
+}
+
+function pickDuelSkill(side: "left" | "right", slotIndex: 0 | 1, key: string): void {
+  const target = side === "left" ? duelLeft : duelRight;
+  const slot = target.skills[slotIndex];
+  if (!slot) return;
+  if (!key) {
+    slot.skillKey = null;
+    slot.skillClipId = null;
+    slot.name = slotIndex === 0 ? "普攻" : "绝技";
+    syncDuelPresetToDoc();
+    return;
+  }
+  const meta = allSkillOptions.value.find((item) => item.key === key);
+  const prof = doc.value.skillProfiles?.[key];
+  slot.skillKey = key;
+  slot.name = meta?.name.split("（")[0] || key;
+  slot.multiplier = meta?.multiplier ?? (slotIndex === 0 ? 1 : 2);
+  slot.skillClipId = prof?.skillClipId ?? null;
+  syncDuelPresetToDoc();
+}
+
+function syncDuelPresetToDoc(): void {
+  doc.value.duelPreset = {
+    left: {
+      actorKey: duelLeft.actorKey ?? null,
+      name: duelLeft.name,
+      maxHp: duelLeft.maxHp,
+      attackPower: duelLeft.attackPower,
+      intervalMs: duelLeft.intervalMs,
+      basicSkillKey: duelLeft.skills[0]?.skillKey ?? null,
+      ultSkillKey: duelLeft.skills[1]?.skillKey ?? null,
+    },
+    right: {
+      actorKey: duelRight.actorKey ?? null,
+      name: duelRight.name,
+      maxHp: duelRight.maxHp,
+      attackPower: duelRight.attackPower,
+      intervalMs: duelRight.intervalMs,
+      basicSkillKey: duelRight.skills[0]?.skillKey ?? null,
+      ultSkillKey: duelRight.skills[1]?.skillKey ?? null,
+    },
+  };
+}
+
 function assign(action: ActionId | null): void {
   const clip = selectedClip.value;
   if (!clip || selectedFrameIds.value.length === 0) return;
+  pushUndo();
   const ids = new Set(selectedFrameIds.value);
   let replaced = 0;
   let count = 0;
@@ -633,6 +1204,7 @@ function setDuration(value: number | undefined): void {
   if (ms < 30 || ms > 400) return;
   const ids = new Set(selectedFrameIds.value);
   if (ids.size === 0) return;
+  pushUndo();
   for (const frame of clip.frames) {
     if (ids.has(frame.id)) frame.durationMs = ms;
   }
@@ -644,6 +1216,7 @@ function setHidden(value: string | number | boolean): void {
   if (!clip) return;
   const ids = new Set(selectedFrameIds.value);
   if (ids.size === 0) return;
+  pushUndo();
   for (const frame of clip.frames) {
     if (ids.has(frame.id)) frame.hidden = hidden;
   }
@@ -748,7 +1321,6 @@ function jumpTo(id: StrikeEventId): void {
 
 function restartStrike(): void {
   playhead.value = 0;
-  strikeOrigin = performance.now();
   selectedEvent.value = "enterIdle";
 }
 
@@ -813,11 +1385,53 @@ function setOffset(value: number | undefined): void {
   else doc.value.defenderHitOffsetMs = ms;
 }
 
+function applyDuelPresetFromDoc(d: BattlePreviewDocument): void {
+  const preset = d.duelPreset;
+  if (!preset) {
+    duelLeft.clipId = d.characterClipId ?? null;
+    duelRight.clipId = d.opponentClipId ?? null;
+    return;
+  }
+  const applyFighter = (target: DuelFighterConfig, src: NonNullable<BattlePreviewDocument["duelPreset"]>["left"], fallbackClipId: string | null) => {
+    target.actorKey = src.actorKey;
+    target.name = src.name;
+    target.maxHp = src.maxHp;
+    target.attackPower = src.attackPower;
+    target.intervalMs = src.intervalMs;
+    const profClip = src.actorKey ? d.actorProfiles?.[src.actorKey]?.clipId : null;
+    target.clipId = profClip ?? fallbackClipId;
+
+    const applySkillSlot = (slotIdx: 0 | 1, skKey: string | null) => {
+      const slot = target.skills[slotIdx];
+      if (!slot) return;
+      slot.skillKey = skKey;
+      const skMeta = skKey ? allSkillOptions.value.find((s) => s.key === skKey) : undefined;
+      const skProf = skKey ? d.skillProfiles?.[skKey] : undefined;
+      slot.name = skMeta?.name.split("（")[0] || skProf?.label || (slotIdx === 0 ? "普攻" : "绝技");
+      slot.multiplier = skMeta?.multiplier ?? (slotIdx === 0 ? 1 : 2);
+      slot.skillClipId = skProf?.skillClipId ?? null;
+    };
+    applySkillSlot(0, src.basicSkillKey);
+    applySkillSlot(1, src.ultSkillKey);
+  };
+  applyFighter(duelLeft, preset.left, d.characterClipId);
+  applyFighter(duelRight, preset.right, d.opponentClipId);
+}
+
 async function loadDraft(): Promise<void> {
   loadError.value = "";
   try {
-    const body = await api<{ draft: BattlePreviewDocument | null }>("/admin/battle-preview/draft");
-    doc.value = body.draft ?? emptyDocument();
+    const [body, cat] = await Promise.all([
+      api<{ draft: BattlePreviewDocument | null }>("/admin/battle-preview/draft"),
+      api<PreviewCatalog>("/admin/battle-preview/catalog").catch(() => emptyCatalog()),
+    ]);
+    catalog.value = cat;
+    const loadedDoc = body.draft ?? emptyDocument();
+    if (!loadedDoc.activeCharacterKey) loadedDoc.activeCharacterKey = "player:default";
+    if (!loadedDoc.activeSkillKey) loadedDoc.activeSkillKey = "skill:basic";
+    if (!loadedDoc.activeOpponentKey && cat.opponents[0]) loadedDoc.activeOpponentKey = cat.opponents[0].key;
+    applyDuelPresetFromDoc(loadedDoc);
+    doc.value = loadedDoc;
     savedRaw.value = JSON.stringify(doc.value);
     everSaved.value = body.draft != null;
     loaded.value = true;
@@ -836,6 +1450,9 @@ async function loadDraft(): Promise<void> {
 
 async function saveDraft(): Promise<boolean> {
   if (saving.value) return false;
+  syncActiveActorToProfiles(doc.value, "character");
+  syncActiveActorToProfiles(doc.value, "opponent");
+  syncActiveSkillToProfiles(doc.value);
   if (!dirty.value) return true;
   saving.value = true;
   saveError.value = "";
@@ -1074,110 +1691,375 @@ function drawCheck(): void {
   const canvas = checkCanvas.value;
   const ctx = canvas?.getContext("2d");
   if (!ctx) return;
-  for (let y = 0; y < 320; y += 16) {
-    for (let x = 0; x < 640; x += 16) {
-      ctx.fillStyle = (x / 16 + y / 16) % 2 === 0 ? "#d7d7d7" : "#f3f3f3";
-      ctx.fillRect(x, y, 16, 16);
+  const cw = canvas?.width ?? 840;
+  const ch = canvas?.height ?? 480;
+  if (checkBgTheme.value === "checker") {
+    for (let y = 0; y < ch; y += 16) {
+      for (let x = 0; x < cw; x += 16) {
+        ctx.fillStyle = (x / 16 + y / 16) % 2 === 0 ? "#d7d7d7" : "#f3f3f3";
+        ctx.fillRect(x, y, 16, 16);
+      }
     }
+  } else if (checkBgTheme.value === "grass") {
+    ctx.fillStyle = "#24523a";
+    ctx.fillRect(0, 0, cw, ch);
+    if (bgReady) ctx.drawImage(battleBg, 0, 0, cw, ch);
+  } else {
+    ctx.fillStyle = "#191c22";
+    ctx.fillRect(0, 0, cw, ch);
   }
   const clip = selectedClip.value;
   const current = shownFrame.value;
   if (!clip || !current) {
-    ctx.fillStyle = "#666";
+    ctx.fillStyle = checkBgTheme.value === "checker" ? "#666" : "#ddd";
     ctx.font = "16px sans-serif";
     ctx.fillText(clip ? "这一帧还没有画面" : "还没有画面", 24, 40);
     return;
   }
   const index = clip.frames.findIndex((frame) => frame.id === current.id);
   if (onion.value) {
-    drawFit(ctx, imageOf(clip.frames[index - 1]), 0.28);
-    drawFit(ctx, imageOf(clip.frames[index + 1]), 0.22);
+    drawFit(ctx, imageOf(clip.frames[index - 1]), 0.28, cw, ch);
+    drawFit(ctx, imageOf(clip.frames[index + 1]), 0.22, cw, ch);
   }
-  drawFit(ctx, imageOf(current), 1);
+  drawFit(ctx, imageOf(current), 1, cw, ch);
 }
 
-function drawFit(ctx: CanvasRenderingContext2D, image: HTMLImageElement | undefined, alpha: number): void {
+function drawFit(ctx: CanvasRenderingContext2D, image: HTMLImageElement | undefined, alpha: number, cw = 840, ch = 480): void {
   if (!image) return;
-  const scale = Math.min(640 / image.width, 320 / image.height);
+  const scale = Math.min(cw / image.width, ch / image.height);
   const width = image.width * scale;
   const height = image.height * scale;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.drawImage(image, (640 - width) / 2, (320 - height) / 2, width, height);
+  ctx.drawImage(image, (cw - width) / 2, (ch - height) / 2, width, height);
   ctx.restore();
+}
+
+function drawStageBg(ctx: CanvasRenderingContext2D): void {
+  ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+  if (bgTheme.value === "grass") {
+    ctx.fillStyle = "#1a3328";
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    if (bgReady) ctx.drawImage(battleBg, 0, 350, STAGE_W, 1640);
+    else {
+      ctx.fillStyle = "#24523a";
+      ctx.fillRect(0, 350, STAGE_W, 1640);
+    }
+  } else if (bgTheme.value === "cave") {
+    const grad = ctx.createLinearGradient(0, 0, 0, STAGE_H);
+    grad.addColorStop(0, "#12131c");
+    grad.addColorStop(0.55, "#232538");
+    grad.addColorStop(1, "#14141d");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    ctx.fillStyle = "rgba(120, 140, 210, 0.08)";
+    ctx.fillRect(0, FEET_Y - 10, STAGE_W, 12);
+  } else {
+    ctx.fillStyle = "#23262b";
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    ctx.fillStyle = "#343942";
+    ctx.fillRect(0, FEET_Y - 6, STAGE_W, 6);
+  }
+}
+
+function actorAnchors(
+  side: Side,
+  clip: PreviewClip | null,
+  profileKey?: string | null,
+): { x: number; y: number; scale: number; mirror: boolean } {
+  const profile = profileKey ? doc.value.actorProfiles?.[profileKey] : undefined;
+  const scale = profile?.scale ?? clip?.scale ?? 1;
+  const x = FEET_X[side] + (profile?.offsetX ?? clip?.offsetX ?? 0);
+  const y = FEET_Y + (profile?.offsetY ?? clip?.offsetY ?? 0);
+  const facing: Side = profile?.facing ?? clip?.facing ?? "right";
+  const mirror = shouldMirrorClip({ id: clip?.id ?? "", name: clip?.name ?? "", frames: clip?.frames ?? [], facing }, side);
+  return { x, y, scale, mirror };
+}
+
+function muzzlePoint(side: Side, clip: PreviewClip | null, profileKey?: string | null): { x: number; y: number } {
+  const anchor = actorAnchors(side, clip, profileKey);
+  const dir = side === "left" ? 1 : -1;
+  const h = DISPLAY_H * anchor.scale;
+  return { x: anchor.x + dir * h * 0.25, y: anchor.y - h * 0.55 };
+}
+
+function targetChestPoint(side: Side, clip: PreviewClip | null, profileKey?: string | null): { x: number; y: number } {
+  const anchor = actorAnchors(side, clip, profileKey);
+  const dir = side === "left" ? 1 : -1;
+  const h = DISPLAY_H * anchor.scale;
+  return { x: anchor.x - dir * h * 0.15, y: anchor.y - h * 0.5 };
 }
 
 function drawStage(): void {
   const canvas = stageCanvas.value;
   const ctx = canvas?.getContext("2d");
   if (!ctx) return;
-  ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-  ctx.fillStyle = "#1a3328";
-  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-  if (bgReady) ctx.drawImage(battleBg, 0, 350, STAGE_W, 1640);
-  else {
-    ctx.fillStyle = "#24523a";
-    ctx.fillRect(0, 350, STAGE_W, 1640);
-    ctx.fillStyle = "#f4efe4";
-    ctx.font = "28px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("战斗背景没有载入，这是纯色占位", 180, 430);
+
+  if (previewTab.value === "duel") {
+    const tl = duelTimeline.value;
+    const pose: DuelPose = duelPoseAt(doc.value, tl, duelPlayhead.value);
+    const shakePx = pose.shakeIntensity * pose.shakeRatio;
+    ctx.save();
+    if (shakePx > 0.5) {
+      const dx = (Math.random() * 2 - 1) * shakePx;
+      const dy = (Math.random() * 2 - 1) * shakePx;
+      ctx.translate(dx, dy);
+    }
+    drawStageBg(ctx);
+    drawDuelStage(ctx, tl, pose);
+    ctx.restore();
+    return;
   }
+
   const pose = poseAt(doc.value, plan.value, playhead.value);
+  const shakePx = plan.value.hitFeel.shakeIntensity * pose.shakeRatio;
+  ctx.save();
+  if (shakePx > 0.5) {
+    const dx = (Math.random() * 2 - 1) * shakePx;
+    const dy = (Math.random() * 2 - 1) * shakePx;
+    ctx.translate(dx, dy);
+  }
+  drawStageBg(ctx);
+
   const attackerSide = doc.value.attackerSide;
   const defenderSide: Side = attackerSide === "left" ? "right" : "left";
-  drawActor(ctx, attackerSide, pose.attackerFrameId);
-  drawActor(ctx, defenderSide, pose.defenderFrameId);
+  const attackerClip = clipById(doc.value, plan.value.attackerClipId);
+  const defenderClip = clipById(doc.value, plan.value.defenderClipId);
+  const skillClip = clipById(doc.value, doc.value.skillClipId);
+  const deliveryType = skillClip?.deliveryType ?? "straight";
+  const arcHeight = skillClip?.arcHeight ?? 120;
+
+  drawActor(ctx, attackerSide, pose.attackerFrameId, attackerClip, 0);
+  drawActor(ctx, defenderSide, pose.defenderFrameId, defenderClip, deliveryType === "self" ? 0 : pose.flashAlpha);
+
+  const startPt = muzzlePoint(attackerSide, attackerClip);
+  const endPt = targetChestPoint(defenderSide, defenderClip);
   const progress = projectileProgress(plan.value, playhead.value);
   if (progress != null && pose.projectileFrameId) {
-    const x = FEET_X[attackerSide] + (FEET_X[defenderSide] - FEET_X[attackerSide]) * progress;
-    drawCentered(ctx, images.get(pose.projectileFrameId), x, FEET_Y - DISPLAY_H * 0.55, 140);
+    const pt = projectilePoint(startPt.x, startPt.y, endPt.x, endPt.y, progress, deliveryType, arcHeight);
+    drawCentered(ctx, images.get(pose.projectileFrameId), pt.x, pt.y, 140, attackerSide === "right");
   }
-  if (pose.impactFrameId) drawCentered(ctx, images.get(pose.impactFrameId), FEET_X[defenderSide], FEET_Y - DISPLAY_H * 0.45, 180);
+  if (pose.impactFrameId) {
+    const impactSide = deliveryType === "self" ? attackerSide : defenderSide;
+    const impactClip = deliveryType === "self" ? attackerClip : defenderClip;
+    const impactPt = targetChestPoint(impactSide, impactClip);
+    drawCentered(ctx, images.get(pose.impactFrameId), impactPt.x, impactPt.y, 180, false);
+  }
   if (pose.showNumber) {
-    const x = FEET_X[defenderSide];
-    const y = FEET_Y - DISPLAY_H - 70;
-    ctx.textAlign = "center";
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = "#8a3b12";
-    ctx.fillStyle = "#fff4c2";
-    ctx.font = "bold 72px sans-serif";
-    ctx.strokeText(plan.value.numberText, x, y);
-    ctx.fillText(plan.value.numberText, x, y);
-    ctx.font = "28px sans-serif";
-    ctx.fillStyle = "#ffe27a";
-    ctx.fillText("演示", x, y + 36);
+    const numAnchor = actorAnchors(defenderSide, defenderClip);
+    drawDamageText(ctx, plan.value.numberText, numAnchor.x, numAnchor.y - DISPLAY_H * numAnchor.scale - 70, false, 0, "演示");
+  }
+  if (showMockUi.value) {
+    drawMockHud(ctx, attackerClip?.name ?? "我方主角", defenderClip?.name ?? "演示对手", 1000, 1000, 1000, 1000);
   }
   if (showMarks.value) {
-    mark(ctx, FEET_X[attackerSide], FEET_Y - DISPLAY_H * 0.55, "出手");
-    if (plan.value.projectileStartMs != null) mark(ctx, (FEET_X.left + FEET_X.right) / 2, FEET_Y - DISPLAY_H * 0.75, "飞出");
-    mark(ctx, FEET_X[defenderSide], FEET_Y - DISPLAY_H * 0.4, "命中");
-    mark(ctx, FEET_X[defenderSide], FEET_Y - DISPLAY_H - 130, "数字");
+    mark(ctx, startPt.x, startPt.y, "出手");
+    if (plan.value.projectileStartMs != null) mark(ctx, (startPt.x + endPt.x) / 2, Math.min(startPt.y, endPt.y) - 60, "飞出");
+    mark(ctx, endPt.x, endPt.y, "命中");
+    const defAnchor = actorAnchors(defenderSide, defenderClip);
+    mark(ctx, defAnchor.x, defAnchor.y - DISPLAY_H * defAnchor.scale - 130, "数字");
+  }
+  ctx.restore();
+}
+
+function drawDuelStage(ctx: CanvasRenderingContext2D, tl: DuelTimeline, pose: DuelPose): void {
+  const leftClip = clipById(doc.value, tl.leftClipId);
+  const rightClip = clipById(doc.value, tl.rightClipId);
+  const leftKey = duelLeft.actorKey;
+  const rightKey = duelRight.actorKey;
+
+  drawActor(ctx, "left", pose.leftFrameId, leftClip, pose.leftFlashAlpha, leftKey);
+  drawActor(ctx, "right", pose.rightFrameId, rightClip, pose.rightFlashAlpha, rightKey);
+
+  for (const proj of pose.projectiles) {
+    const atkClip = proj.attackerSide === "left" ? leftClip : rightClip;
+    const defClip = proj.defenderSide === "left" ? leftClip : rightClip;
+    const atkKey = proj.attackerSide === "left" ? leftKey : rightKey;
+    const defKey = proj.defenderSide === "left" ? leftKey : rightKey;
+    const startPt = muzzlePoint(proj.attackerSide, atkClip, atkKey);
+    const endPt = targetChestPoint(proj.defenderSide, defClip, defKey);
+    const pt = projectilePoint(startPt.x, startPt.y, endPt.x, endPt.y, proj.progress, proj.deliveryType, proj.arcHeight);
+    drawCentered(ctx, images.get(proj.frameId), pt.x, pt.y, 140, proj.attackerSide === "right");
+  }
+
+  for (const imp of pose.impacts) {
+    const targetClip = imp.side === "left" ? leftClip : rightClip;
+    const targetKey = imp.side === "left" ? leftKey : rightKey;
+    const pt = targetChestPoint(imp.side, targetClip, targetKey);
+    drawCentered(ctx, images.get(imp.frameId), pt.x, pt.y, 180, false);
+  }
+
+  for (const num of pose.numbers) {
+    const targetClip = num.side === "left" ? leftClip : rightClip;
+    const targetKey = num.side === "left" ? leftKey : rightKey;
+    const anchor = actorAnchors(num.side, targetClip, targetKey);
+    drawDamageText(ctx, num.text, anchor.x, anchor.y - DISPLAY_H * anchor.scale - 60, num.isHeal, num.progress);
+  }
+
+  drawMockHud(ctx, tl.leftName, tl.rightName, pose.leftHp, tl.leftMaxHp, pose.rightHp, tl.rightMaxHp);
+
+  if (pose.winner) {
+    ctx.save();
+    ctx.fillStyle = "rgba(10, 14, 18, 0.72)";
+    ctx.fillRect(140, 740, STAGE_W - 280, 220);
+    ctx.strokeStyle = pose.winner === "left" ? "#f4c95d" : "#e36d6d";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(140, 740, STAGE_W - 280, 220);
+    ctx.textAlign = "center";
+    ctx.fillStyle = pose.winner === "left" ? "#ffe382" : "#ff9b9b";
+    ctx.font = "bold 64px sans-serif";
+    ctx.fillText(pose.winner === "left" ? "战斗胜利" : "战斗失败", STAGE_W / 2, 845);
+    ctx.fillStyle = "#e8e8e8";
+    ctx.font = "30px sans-serif";
+    ctx.fillText(`${pose.winner === "left" ? tl.leftName : tl.rightName} 胜出`, STAGE_W / 2, 910);
+    ctx.restore();
   }
 }
 
-function drawActor(ctx: CanvasRenderingContext2D, side: Side, frameId: string | null): void {
+function drawDamageText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  baseY: number,
+  isHeal: boolean,
+  floatProgress: number,
+  subText?: string,
+): void {
+  const y = baseY - floatProgress * 60;
+  ctx.save();
+  ctx.globalAlpha = floatProgress > 0.75 ? Math.max(0, 1 - (floatProgress - 0.75) * 4) : 1;
+  ctx.textAlign = "center";
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = isHeal ? "#164e2a" : "#8a3b12";
+  ctx.fillStyle = isHeal ? "#9effb8" : "#fff4c2";
+  ctx.font = "bold 72px sans-serif";
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
+  if (subText) {
+    ctx.font = "28px sans-serif";
+    ctx.fillStyle = "#ffe27a";
+    ctx.fillText(subText, x, y + 36);
+  }
+  ctx.restore();
+}
+
+function drawMockHud(
+  ctx: CanvasRenderingContext2D,
+  leftName: string,
+  rightName: string,
+  leftHp: number,
+  leftMaxHp: number,
+  rightHp: number,
+  rightMaxHp: number,
+): void {
+  ctx.save();
+  // 顶部血条区
+  ctx.fillStyle = "rgba(12, 18, 22, 0.72)";
+  ctx.fillRect(0, 350, STAGE_W, 130);
+  drawHpBar(ctx, 48, 390, 420, leftName, leftHp, leftMaxHp, "#4cc97a");
+  drawHpBar(ctx, STAGE_W - 468, 390, 420, rightName, rightHp, rightMaxHp, "#e25b5b");
+
+  // 底部菜单占位区
+  if (showMockUi.value) {
+    ctx.fillStyle = "rgba(12, 18, 22, 0.78)";
+    ctx.fillRect(0, 1790, STAGE_W, 200);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.font = "28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("模拟底部功能栏 / 技能栏占位区", STAGE_W / 2, 1898);
+  }
+  ctx.restore();
+}
+
+function drawHpBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  name: string,
+  hp: number,
+  maxHp: number,
+  color: string,
+): void {
+  ctx.fillStyle = "#f2efe4";
+  ctx.font = "bold 26px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(name, x, y);
+  ctx.textAlign = "right";
+  ctx.font = "24px sans-serif";
+  ctx.fillText(`${hp} / ${maxHp}`, x + width, y);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.fillRect(x, y + 14, width, 24);
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y + 14, width * ratio, 24);
+}
+
+let flashCanvas: HTMLCanvasElement | null = null;
+
+function drawActor(
+  ctx: CanvasRenderingContext2D,
+  side: Side,
+  frameId: string | null,
+  clip: PreviewClip | null = null,
+  flashAlpha = 0,
+  profileKey?: string | null,
+): void {
   const image = frameId ? images.get(frameId) : undefined;
-  const x = FEET_X[side];
+  const anchor = actorAnchors(side, clip, profileKey);
+  const displayH = DISPLAY_H * anchor.scale;
   if (!image) {
     ctx.fillStyle = "rgba(20, 16, 12, 0.45)";
-    ctx.fillRect(x - 70, FEET_Y - DISPLAY_H, 140, DISPLAY_H);
+    ctx.fillRect(anchor.x - 70, anchor.y - displayH, 140, displayH);
     ctx.fillStyle = "#fff";
     ctx.font = "24px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("缺画面", x, FEET_Y - DISPLAY_H / 2);
+    ctx.fillText("缺画面", anchor.x, anchor.y - displayH / 2);
     return;
   }
-  const scale = DISPLAY_H / image.height;
+  const scale = displayH / image.height;
   const width = image.width * scale;
-  ctx.drawImage(image, x - width / 2, FEET_Y - DISPLAY_H, width, DISPLAY_H);
+  ctx.save();
+  ctx.translate(anchor.x, anchor.y);
+  if (anchor.mirror) ctx.scale(-1, 1);
+  ctx.drawImage(image, -width / 2, -displayH, width, displayH);
+  if (flashAlpha > 0.02) {
+    if (!flashCanvas) flashCanvas = document.createElement("canvas");
+    if (flashCanvas.width !== image.width || flashCanvas.height !== image.height) {
+      flashCanvas.width = image.width;
+      flashCanvas.height = image.height;
+    }
+    const fCtx = flashCanvas.getContext("2d");
+    if (fCtx) {
+      fCtx.clearRect(0, 0, flashCanvas.width, flashCanvas.height);
+      fCtx.globalCompositeOperation = "source-over";
+      fCtx.drawImage(image, 0, 0);
+      fCtx.globalCompositeOperation = "source-in";
+      fCtx.fillStyle = "#ffffff";
+      fCtx.fillRect(0, 0, flashCanvas.width, flashCanvas.height);
+      ctx.globalAlpha = flashAlpha;
+      ctx.drawImage(flashCanvas, -width / 2, -displayH, width, displayH);
+    }
+  }
+  ctx.restore();
 }
 
-function drawCentered(ctx: CanvasRenderingContext2D, image: HTMLImageElement | undefined, x: number, y: number, height: number): void {
+function drawCentered(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | undefined,
+  x: number,
+  y: number,
+  height: number,
+  mirror = false,
+): void {
   if (!image) return;
   const scale = height / image.height;
   const width = image.width * scale;
-  ctx.drawImage(image, x - width / 2, y - height / 2, width, height);
+  ctx.save();
+  ctx.translate(x, y);
+  if (mirror) ctx.scale(-1, 1);
+  ctx.drawImage(image, -width / 2, -height / 2, width, height);
+  ctx.restore();
 }
 
 function mark(ctx: CanvasRenderingContext2D, x: number, y: number, text: string): void {
@@ -1194,11 +2076,12 @@ function imageOf(frame: PreviewFrame | undefined): HTMLImageElement | undefined 
 }
 
 function tick(now: number): void {
+  const dt = Math.max(0, now - lastTick);
   if (mode.value === "organize" && playing.value) {
     const frames = playable.value;
     if (frames.length === 0) playing.value = false;
     else {
-      organizeElapsed += now - lastTick;
+      organizeElapsed += dt;
       let guard = 0;
       while (guard < 8 && frames[slider.value] && organizeElapsed >= frames[slider.value].frame.durationMs) {
         organizeElapsed -= frames[slider.value].frame.durationMs;
@@ -1214,13 +2097,36 @@ function tick(now: number): void {
       }
     }
   }
-  if (mode.value === "preview" && strikePlaying.value) {
+  if (mode.value === "preview" && previewTab.value === "strike" && strikePlaying.value) {
     const duration = Math.max(plan.value.durationMs, 1);
-    const elapsed = now - strikeOrigin;
-    if (strikeLoop.value) playhead.value = elapsed % duration;
+    const prevHead = playhead.value;
+    const rawNext = prevHead + dt * playbackSpeed.value;
+    if (!soundMuted.value && rawNext > prevHead) {
+      const atkMs = plan.value.attackStartMs;
+      const hitMs = plan.value.hitMs;
+      if (prevHead <= atkMs && rawNext >= atkMs) playSfx(plan.value.hitFeel.castSfx);
+      if (prevHead <= hitMs && rawNext >= hitMs) playSfx(plan.value.hitFeel.hitSfx);
+    }
+    if (strikeLoop.value) playhead.value = rawNext % duration;
     else {
-      playhead.value = Math.min(elapsed, duration);
-      if (elapsed >= duration) strikePlaying.value = false;
+      playhead.value = Math.min(rawNext, duration);
+      if (rawNext >= duration) strikePlaying.value = false;
+    }
+  }
+  if (mode.value === "preview" && previewTab.value === "duel" && duelPlaying.value) {
+    const duration = Math.max(duelTimeline.value.durationMs, 1);
+    const prevHead = duelPlayhead.value;
+    const rawNext = prevHead + dt * playbackSpeed.value;
+    if (!soundMuted.value && rawNext > prevHead) {
+      for (const ev of duelTimeline.value.events) {
+        if (prevHead <= ev.attackStartMs && rawNext >= ev.attackStartMs) playSfx(ev.hitFeel.castSfx);
+        if (prevHead <= ev.hitMs && rawNext >= ev.hitMs) playSfx(ev.hitFeel.hitSfx);
+      }
+    }
+    if (duelLoop.value) duelPlayhead.value = rawNext % duration;
+    else {
+      duelPlayhead.value = Math.min(rawNext, duration);
+      if (rawNext >= duration) duelPlaying.value = false;
     }
   }
   lastTick = now;
@@ -1229,14 +2135,24 @@ function tick(now: number): void {
   raf = requestAnimationFrame(tick);
 }
 
+watch([duelLeft, duelRight], () => {
+  if (loaded.value) syncDuelPresetToDoc();
+}, { deep: true });
+
 watch(playing, (value) => {
   if (!value) return;
   organizeElapsed = 0;
   if (playable.value.length > 0 && slider.value >= playable.value.length - 1) slider.value = 0;
 });
 
-watch(strikePlaying, (value) => {
-  if (value) strikeOrigin = performance.now() - playhead.value;
+watch(previewTab, (tab) => {
+  if (tab === "duel") {
+    syncActiveActorToProfiles(doc.value, "character");
+    syncActiveActorToProfiles(doc.value, "opponent");
+    syncActiveSkillToProfiles(doc.value);
+    if (!duelLeft.clipId) duelLeft.clipId = doc.value.characterClipId ?? characterChoices.value[0]?.id ?? null;
+    if (!duelRight.clipId) duelRight.clipId = doc.value.opponentClipId ?? bossChoices.value[0]?.id ?? duelLeft.clipId;
+  }
 });
 
 watch(playable, (frames) => {
@@ -1247,16 +2163,62 @@ function stopRange(): void {
   ranging = false;
 }
 
+function onKeyDown(ev: KeyboardEvent): void {
+  const target = ev.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") {
+    if (mode.value === "organize") {
+      ev.preventDefault();
+      undoLast();
+    }
+    return;
+  }
+
+  if (ev.code === "Space") {
+    ev.preventDefault();
+    if (mode.value === "organize") playing.value = !playing.value;
+    else if (previewTab.value === "strike") strikePlaying.value = !strikePlaying.value;
+    else duelPlaying.value = !duelPlaying.value;
+    return;
+  }
+
+  if (mode.value === "organize") {
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      step(-1);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      step(1);
+    } else if (ev.key >= "1" && ev.key <= "5") {
+      const action = actionIds[Number(ev.key) - 1];
+      if (action && selectionCount.value > 0) assign(action);
+    } else if (ev.key.toLowerCase() === "h" && selectionCount.value > 0) {
+      setHidden(!selectionHidden.value);
+    }
+  } else if (previewTab.value === "strike") {
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      stepBeat(-1);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      stepBeat(1);
+    }
+  }
+}
+
 onMounted(() => {
   void loadDraft();
   lastTick = performance.now();
   raf = requestAnimationFrame(tick);
   window.addEventListener("pointerup", stopRange);
+  window.addEventListener("keydown", onKeyDown);
 });
 
 onUnmounted(() => {
   cancelAnimationFrame(raf);
   window.removeEventListener("pointerup", stopRange);
+  window.removeEventListener("keydown", onKeyDown);
   uploadXhr?.abort();
   clearImages();
 });
@@ -1648,5 +2610,147 @@ onUnmounted(() => {
 }
 .align {
   margin-top: 8px;
+}
+.clip-ops {
+  display: flex;
+  gap: 8px;
+}
+.link-text {
+  border: 0;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+}
+.clip-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.panel-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.preview-subtabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stage-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.actor-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.transform-box {
+  padding: 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.transform-row {
+  display: grid;
+  grid-template-columns: 34px 1fr 1fr 1fr auto;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+}
+.skill-delivery {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.duel-card {
+  padding: 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.duel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+.profile-box,
+.hitfeel-box,
+.duel-log {
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.profile-row,
+.sfx-row {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.hitfeel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.hitfeel-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+.duel-log-list {
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.duel-log-list p {
+  margin: 0;
+  opacity: 0.45;
+  line-height: 1.4;
+}
+.duel-log-list p.past {
+  opacity: 0.9;
+}
+.duel-log-list p.active {
+  opacity: 1;
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+.duel-log-list span {
+  margin-right: 4px;
+  color: var(--el-text-color-secondary);
+}
+.duel-log-list em {
+  font-style: normal;
+  font-weight: 600;
+  margin-right: 4px;
 }
 </style>

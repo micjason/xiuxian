@@ -23,14 +23,113 @@ export type PreviewFrame = {
   action: ActionId | null;
 };
 
+export type HitMode = "attackFrame" | "projectileArrive";
+export type Side = "left" | "right";
+export type ClipCategory = "character" | "boss" | "skill";
+export type DeliveryType = "straight" | "arc" | "target" | "self";
+
+export const CLIP_CATEGORY_LABEL: Record<ClipCategory, string> = {
+  character: "人物",
+  boss: "Boss",
+  skill: "技能",
+};
+
+export const DELIVERY_TYPE_LABEL: Record<DeliveryType, string> = {
+  straight: "直线飞",
+  arc: "抛物线飞",
+  target: "头顶/原地降落",
+  self: "自身释放",
+};
+
+export const SFX_PRESETS = ["none", "sword", "fire", "thunder", "heavy", "heal", "shield"] as const;
+export type SfxPreset = (typeof SFX_PRESETS)[number];
+
+export const SFX_PRESET_LABEL: Record<SfxPreset, string> = {
+  none: "无音效",
+  sword: "剑气挥砍",
+  fire: "烈焰法术",
+  thunder: "九天惊雷",
+  heavy: "重击闷响",
+  heal: "灵气回春",
+  shield: "金钟护盾",
+};
+
+export type HitFeelConfig = {
+  hitstopMs: number;
+  shakeIntensity: number;
+  shakeDurationMs: number;
+  hitFlash: boolean;
+  castSfx: SfxPreset;
+  hitSfx: SfxPreset;
+};
+
+export function defaultHitFeel(): HitFeelConfig {
+  return {
+    hitstopMs: 0,
+    shakeIntensity: 0,
+    shakeDurationMs: 180,
+    hitFlash: true,
+    castSfx: "none",
+    hitSfx: "none",
+  };
+}
+
+export type ActorProfile = {
+  entityKey: string;
+  label?: string;
+  clipId: string | null;
+  facing: Side;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+};
+
+export type SkillProfile = {
+  skillKey: string;
+  label?: string;
+  skillClipId: string | null;
+  deliveryType: DeliveryType;
+  arcHeight: number;
+  flightMs: number | null;
+  projectileFrame: number;
+  projectileShiftMs: number;
+  hitMode: HitMode;
+  hitFrame: number;
+  hitShiftMs: number;
+  impactOffsetMs: number;
+  numberOffsetMs: number;
+  defenderHitOffsetMs: number;
+  hitFeel: HitFeelConfig;
+};
+
+export type DuelFighterPreset = {
+  actorKey: string | null;
+  name: string;
+  maxHp: number;
+  attackPower: number;
+  intervalMs: number;
+  basicSkillKey: string | null;
+  ultSkillKey: string | null;
+};
+
+export type DuelPreset = {
+  left: DuelFighterPreset;
+  right: DuelFighterPreset;
+};
+
 export type PreviewClip = {
   id: string;
   name: string;
   frames: PreviewFrame[];
+  category?: ClipCategory;
+  facing?: Side;
+  scale?: number;
+  offsetX?: number;
+  offsetY?: number;
+  deliveryType?: DeliveryType;
+  arcHeight?: number;
+  flightMs?: number | null;
 };
-
-export type HitMode = "attackFrame" | "projectileArrive";
-export type Side = "left" | "right";
 
 export type BattlePreviewDocument = {
   schemaVersion: 1;
@@ -51,6 +150,14 @@ export type BattlePreviewDocument = {
   numberOffsetMs: number;
   defenderHitOffsetMs: number;
   clips: PreviewClip[];
+  /** 当前正在编辑的实体/技能档位键，以及各自的独立档案映射。 */
+  activeCharacterKey?: string | null;
+  activeOpponentKey?: string | null;
+  activeSkillKey?: string | null;
+  hitFeel?: HitFeelConfig;
+  actorProfiles?: Record<string, ActorProfile>;
+  skillProfiles?: Record<string, SkillProfile>;
+  duelPreset?: DuelPreset;
 };
 
 export function emptyDocument(): BattlePreviewDocument {
@@ -213,6 +320,7 @@ export type StrikePlan = {
   defenderHitEndMs: number;
   projectileStartMs: number | null;
   projectileEndMs: number | null;
+  hitMs: number;
   impactStartMs: number | null;
   impactEndMs: number | null;
   numberStartMs: number | null;
@@ -222,7 +330,35 @@ export type StrikePlan = {
   warnings: string[];
   attackerClipId: string | null;
   defenderClipId: string | null;
+  hitFeel: HitFeelConfig;
 };
+
+/** 判断素材在指定站位上是否需要水平镜像。左边默认期望朝右，右边默认期望朝左。 */
+export function shouldMirrorClip(clip: PreviewClip | null, side: Side): boolean {
+  const targetFacing: Side = side === "left" ? "right" : "left";
+  const naturalFacing: Side = clip?.facing ?? "right";
+  return naturalFacing !== targetFacing;
+}
+
+/** 根据技能投放方式与弧度计算飞行坐标。 */
+export function projectilePoint(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  progress: number,
+  deliveryType: DeliveryType = "straight",
+  arcHeight = 120,
+): { x: number; y: number } {
+  const t = Math.min(1, Math.max(0, progress));
+  const x = startX + (endX - startX) * t;
+  const linearY = startY + (endY - startY) * t;
+  if (deliveryType === "arc" && arcHeight > 0) {
+    const lift = 4 * arcHeight * t * (1 - t);
+    return { x, y: linearY - lift };
+  }
+  return { x, y: linearY };
+}
 
 export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {
   const defenderSide: Side = doc.attackerSide === "left" ? "right" : "left";
@@ -230,6 +366,10 @@ export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {
   const defenderClipId = sideClipId(doc, defenderSide);
   const attacker = clipById(doc, attackerClipId);
   const defender = clipById(doc, defenderClipId);
+  const skillClip = clipById(doc, doc.skillClipId);
+  const deliveryType: DeliveryType = skillClip?.deliveryType ?? "straight";
+  const usesProjectile = deliveryType === "straight" || deliveryType === "arc";
+
   const idle = visibleActionFrames(attacker, "idle");
   const attack = visibleActionFrames(attacker, "attack");
   const defenderIdle = visibleActionFrames(defender, "idle");
@@ -246,13 +386,15 @@ export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {
   const attackStartMs = doc.attackLeadMs == null ? naturalLead : Math.max(0, doc.attackLeadMs);
   const attackEndMs = attackStartMs + sumDuration(attack);
 
-  const projectileMissing = projectiles.length === 0;
+  const projectileMissing = !usesProjectile || projectiles.length === 0;
   let projectileStartMs: number | null = null;
   let projectileEndMs: number | null = null;
   if (!projectileMissing) {
+    const flightDuration =
+      skillClip?.flightMs != null && skillClip.flightMs > 0 ? skillClip.flightMs : sumDuration(projectiles);
     projectileStartMs = Math.max(0, attackStartMs + frameOffset(attack, doc.projectileFrame) + doc.projectileShiftMs);
-    projectileEndMs = projectileStartMs + sumDuration(projectiles);
-  } else {
+    projectileEndMs = projectileStartMs + flightDuration;
+  } else if (usesProjectile) {
     warnings.push("飞出物没有素材，这一段会跳过");
   }
 
@@ -279,9 +421,13 @@ export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {
   const numberEndMs = numberStartMs + numberHold;
   const defenderHitStartMs = Math.max(0, hitMs + doc.defenderHitOffsetMs);
   const defenderHitEndMs = defenderHitStartMs + sumDuration(hits);
+  const hitFeel: HitFeelConfig = {
+    ...defaultHitFeel(),
+    ...(doc.hitFeel ?? {}),
+  };
   const tail = Math.max(sumDuration(idle), sumDuration(defenderIdle));
   const returnIdle = Math.max(attackEndMs, defenderHitEndMs, impactEndMs ?? 0, numberEndMs, projectileEndMs ?? 0);
-  const durationMs = returnIdle + tail;
+  const durationMs = returnIdle + tail + Math.max(0, hitFeel.hitstopMs);
 
   const events: StrikeEvent[] = [
     { id: "enterIdle", label: STRIKE_EVENT_LABEL.enterIdle, timeMs: 0, skipped: false, note: null },
@@ -332,6 +478,7 @@ export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {
     defenderHitEndMs,
     projectileStartMs,
     projectileEndMs,
+    hitMs,
     impactStartMs,
     impactEndMs,
     numberStartMs,
@@ -341,7 +488,15 @@ export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {
     warnings,
     attackerClipId,
     defenderClipId,
+    hitFeel,
   };
+}
+
+export function effectiveTimeWithHitstop(timeMs: number, hitMs: number, hitstopMs: number): number {
+  const stop = Math.max(0, hitstopMs);
+  if (stop <= 0 || timeMs < hitMs) return timeMs;
+  if (timeMs < hitMs + stop) return hitMs;
+  return timeMs - stop;
 }
 
 export type StrikePose = {
@@ -352,10 +507,24 @@ export type StrikePose = {
   showNumber: boolean;
   attackerAction: ActionId | "missing";
   defenderAction: ActionId | "missing";
+  inHitstop: boolean;
+  flashAlpha: number;
+  shakeRatio: number;
 };
 
 export function poseAt(doc: BattlePreviewDocument, plan: StrikePlan, timeMs: number): StrikePose {
-  const time = Math.max(0, timeMs);
+  const rawTime = Math.max(0, timeMs);
+  const stop = Math.max(0, plan.hitFeel.hitstopMs);
+  const inHitstop = stop > 0 && rawTime >= plan.hitMs && rawTime < plan.hitMs + stop;
+  const time = effectiveTimeWithHitstop(rawTime, plan.hitMs, stop);
+
+  const hitElapsed = rawTime - plan.hitMs;
+  const flashAlpha =
+    plan.hitFeel.hitFlash && hitElapsed >= 0 && hitElapsed < 140 ? Math.max(0, 0.85 * (1 - hitElapsed / 140)) : 0;
+  const shakeDur = Math.max(1, plan.hitFeel.shakeDurationMs);
+  const shakeRatio =
+    plan.hitFeel.shakeIntensity > 0 && hitElapsed >= 0 && hitElapsed < shakeDur ? Math.max(0, 1 - hitElapsed / shakeDur) : 0;
+
   const attacker = clipById(doc, plan.attackerClipId);
   const defender = clipById(doc, plan.defenderClipId);
   const idle = visibleActionFrames(attacker, "idle");
@@ -396,7 +565,7 @@ export function poseAt(doc: BattlePreviewDocument, plan: StrikePlan, timeMs: num
 
   let projectileFrameId: string | null = null;
   if (plan.projectileStartMs != null && plan.projectileEndMs != null && time >= plan.projectileStartMs && time < plan.projectileEndMs) {
-    const index = frameIndexAtTime(projectiles, time - plan.projectileStartMs, false);
+    const index = frameIndexAtTime(projectiles, time - plan.projectileStartMs, true);
     projectileFrameId = index >= 0 ? (projectiles[index]?.id ?? null) : null;
   }
   let impactFrameId: string | null = null;
@@ -407,7 +576,18 @@ export function poseAt(doc: BattlePreviewDocument, plan: StrikePlan, timeMs: num
   const showNumber =
     plan.numberStartMs != null && plan.numberEndMs != null && time >= plan.numberStartMs && time < plan.numberEndMs;
 
-  return { attackerFrameId, defenderFrameId, projectileFrameId, impactFrameId, showNumber, attackerAction, defenderAction };
+  return {
+    attackerFrameId,
+    defenderFrameId,
+    projectileFrameId,
+    impactFrameId,
+    showNumber,
+    attackerAction,
+    defenderAction,
+    inHitstop,
+    flashAlpha,
+    shakeRatio,
+  };
 }
 
 export function alignLabel(doc: BattlePreviewDocument, eventId: StrikeEventId): string {
@@ -501,8 +681,9 @@ export function bands(plan: StrikePlan): { attacker: BandBlock[]; defender: Band
 /** 飞出物从攻击方飞到受击方的进度。没有飞出物时是 null。 */
 export function projectileProgress(plan: StrikePlan, timeMs: number): number | null {
   if (plan.projectileStartMs == null || plan.projectileEndMs == null) return null;
-  if (timeMs < plan.projectileStartMs || timeMs >= plan.projectileEndMs) return null;
+  const time = effectiveTimeWithHitstop(Math.max(0, timeMs), plan.hitMs, plan.hitFeel.hitstopMs);
+  if (time < plan.projectileStartMs || time >= plan.projectileEndMs) return null;
   const span = plan.projectileEndMs - plan.projectileStartMs;
   if (span <= 0) return 1;
-  return (timeMs - plan.projectileStartMs) / span;
+  return (time - plan.projectileStartMs) / span;
 }

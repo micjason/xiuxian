@@ -7,6 +7,7 @@ extends Control
 
 signal back_requested
 signal fog_requested
+signal beast_requested
 signal enhance_entry_requested
 signal action_requested(kind: String, payload: Dictionary)
 
@@ -34,6 +35,7 @@ const HS_ALCHEMY := Rect2(48, 836, 984, 148)
 const HS_FORGE := Rect2(48, 996, 984, 148)
 const HS_ARRAY := Rect2(48, 1156, 984, 148)
 const HS_FOG := Rect2(48, 1316, 984, 148)
+const HS_BEAST := Rect2(48, 1476, 984, 148)
 const HS_ENHANCE := Rect2(48, 2200, 10, 10)  # 强化走背包，总览不放按钮
 const HS_STONE := Rect2(40, 118, 300, 88)
 const HS_WOOD := Rect2(370, 118, 300, 88)
@@ -156,11 +158,93 @@ func bind(state: Dictionary, content: Dictionary) -> void:
 			_array_spin_count = 0
 	# 首次 bind / 入树后再加载 FX，与改前进入洞府后的表现一致
 	_ensure_fx()
-	var sig := hash([_view, _mode, _plant_slot, _enhance_selected_id, _bag_sig(), _array_rots, _array_spin_count, _alchemy_slots, _forge_blueprint, _forge_picked])
+	var sig := _stable_sig()
 	if sig == _bind_sig:
 		_sync_alchemy_fire()
+		_touch_live_labels()
 		return
 	_render()
+
+
+func _stable_sig() -> int:
+	# 灵石数字和「还剩几秒」每跳心跳都会变。这两样只改已有文字，不拆整页。
+	var copy := _view.duplicate(true)
+	copy.erase("spiritStones")
+	_erase_lines(copy.get("plots", []))
+	_erase_lines(copy.get("alchemy", []))
+	var forge: Variant = copy.get("forge", null)
+	if typeof(forge) == TYPE_DICTIONARY:
+		_erase_lines((forge as Dictionary).get("jobs", []))
+	return hash([copy, _mode, _plant_slot, _enhance_selected_id, _bag_sig(), _array_rots, _array_spin_count, _alchemy_slots, _forge_blueprint, _forge_picked])
+
+
+func _erase_lines(rows: Variant) -> void:
+	if typeof(rows) != TYPE_ARRAY:
+		return
+	for row in rows:
+		if typeof(row) == TYPE_DICTIONARY:
+			(row as Dictionary).erase("line")
+
+
+func _touch_live_labels() -> void:
+	_set_node_label("StonePill", OfflineView.grouped(float(_view.get("spiritStones", 0))))
+	var plots: Array = _view.get("plots", []) if typeof(_view.get("plots", null)) == TYPE_ARRAY else []
+	for i in plots.size():
+		if typeof(plots[i]) != TYPE_DICTIONARY:
+			continue
+		var plot := plots[i] as Dictionary
+		_set_node_label("PlotChip_%d" % int(plot.get("slot", i)), _plot_chip_text(plot))
+	var jobs: Array = _view.get("alchemy", []) if typeof(_view.get("alchemy", null)) == TYPE_ARRAY else []
+	var queue_len := int(_view.get("alchemyQueueLength", 2))
+	for i in HS_TRAYS.size():
+		var job: Dictionary = jobs[i] if i < jobs.size() and typeof(jobs[i]) == TYPE_DICTIONARY else {}
+		_set_node_label("TrayChip_%d" % i, _tray_chip_text(job, i >= queue_len))
+	var forge: Dictionary = _view.get("forge", {}) if typeof(_view.get("forge", null)) == TYPE_DICTIONARY else {}
+	var forge_jobs: Array = forge.get("jobs", []) if typeof(forge.get("jobs", null)) == TYPE_ARRAY else []
+	if not forge_jobs.is_empty() and typeof(forge_jobs[0]) == TYPE_DICTIONARY:
+		var job := forge_jobs[0] as Dictionary
+		_set_node_label("ForgeJob", str(job.get("line", job.get("status", ""))))
+
+
+func _set_node_label(node_name: String, text: String) -> void:
+	if _stage == null:
+		return
+	var node := _stage.find_child(node_name, true, false)
+	if node == null:
+		return
+	var lab := _first_label(node)
+	if lab != null:
+		lab.text = text
+
+
+func _first_label(node: Node) -> Label:
+	if node is Label:
+		return node as Label
+	for child in node.get_children():
+		var found := _first_label(child)
+		if found != null:
+			return found
+	return null
+
+
+func _plot_chip_text(plot: Dictionary) -> String:
+	var status := str(plot.get("status", "empty"))
+	var line := str(plot.get("line", ""))
+	if status == "empty":
+		return "选择下方种子" if _plant_slot == int(plot.get("slot", 0)) else "点击种植"
+	if status == "ready":
+		return "可收"
+	return line if not line.is_empty() else "生长中"
+
+
+func _tray_chip_text(job: Dictionary, locked: bool) -> String:
+	if locked:
+		return "未解锁"
+	if job.is_empty():
+		return "点选配方"
+	if str(job.get("status", "")) == "ready":
+		return "可领 · %s" % str(job.get("outputName", "丹药"))
+	return "%s · %s" % [str(job.get("outputName", "丹药")), str(job.get("line", "炼制中"))]
 
 
 ## 强化阵当前选中的已穿戴装备 id（空 = 未选）；play_screen.open_enhance_entry 优先用它。
@@ -264,7 +348,7 @@ func _on_back() -> void:
 
 
 func _render() -> void:
-	_bind_sig = hash([_view, _mode, _plant_slot, _enhance_selected_id, _bag_sig(), _array_rots, _array_spin_count, _alchemy_slots, _forge_blueprint, _forge_picked])
+	_bind_sig = _stable_sig()
 	_clear_stage()
 	_ensure_fx()
 	match _mode:
@@ -478,6 +562,7 @@ func _render_overview() -> void:
 	_array_hub_entry()
 	# 迷雾是独立玩法，不经过设施开放检查。
 	_hotspot("Enter_fog", HS_FOG, func() -> void: fog_requested.emit(), "迷雾秘境\n探索问心谷", "o")
+	_hotspot("Enter_beast", HS_BEAST, func() -> void: beast_requested.emit(), "灵宠\n上阵、注灵、灵棺", "o")
 
 
 func _hub_entry(id: String, rect: Rect2, card: Dictionary) -> void:
@@ -744,7 +829,6 @@ func _render_plot_ridge(plot: Dictionary, rect: Rect2) -> void:
 	## v3：勿用大椭圆盖作物。空畦=中心虚线小坑；生长/成熟=贴作物旁小 chip。
 	var slot := int(plot.get("slot", 0))
 	var status := str(plot.get("status", "empty"))
-	var line := str(plot.get("line", ""))
 	var selected := _plant_slot == slot
 	var local := _design_rect(rect)
 	if status == "empty":
@@ -770,7 +854,7 @@ func _render_plot_ridge(plot: Dictionary, rect: Rect2) -> void:
 		), "PlotChip_%d" % slot, false)
 	else:
 		# 生长/成熟：仅小状态 chip，不画满格椭圆卡
-		var chip_text := "可收" if status == "ready" else (line if not line.is_empty() else "生长中")
+		var chip_text := _plot_chip_text(plot)
 		var chip_w := minf(rect.size.x * 0.72, 180.0)
 		_place_chip(chip_text, Rect2(
 			rect.position.x + (rect.size.x - chip_w) * 0.5,
@@ -1052,15 +1136,7 @@ func _render_alchemy_tray(index: int, rect: Rect2, job: Dictionary, locked: bool
 	style.set_corner_radius_all(28)
 	outline.add_theme_stylebox_override("panel", style)
 	_stage.add_child(outline)
-	var chip_text := ""
-	if locked:
-		chip_text = "未解锁"
-	elif job.is_empty():
-		chip_text = "点选配方"
-	elif ready:
-		chip_text = "可领 · %s" % str(job.get("outputName", "丹药"))
-	else:
-		chip_text = "%s · %s" % [str(job.get("outputName", "丹药")), str(job.get("line", "炼制中"))]
+	var chip_text := _tray_chip_text(job, locked)
 	_place_chip(chip_text, Rect2(
 		rect.position.x + 16,
 		rect.position.y + rect.size.y - 72,

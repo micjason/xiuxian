@@ -36,6 +36,8 @@ import {
   combatStats,
   openSkillSlotsFor,
 } from "../loop/actions.js";
+import { beastFight } from "../beast/service.js";
+import { foldBeastStats } from "../beast/fold.js";
 import {
   cellKey,
   explorationOf,
@@ -393,14 +395,15 @@ async function grantLoot(
   return gained;
 }
 
-async function playerFighter(tx: Tx, world: World, playerId: string) {
+async function playerFighter(tx: Tx, world: World, playerId: string, now: Date) {
   const [state] = await tx.select().from(playerStates).where(eq(playerStates.playerId, playerId)).limit(1);
   if (!state) throw new AppError("NOT_FOUND", "角色不存在");
   const items = await tx.select().from(playerItems).where(eq(playerItems.playerId, playerId));
   const skills = await tx.select().from(playerSkills).where(eq(playerSkills.playerId, playerId));
   const equipped = items.filter((row) => row.equippedSlot).map((row) => ({ slug: row.itemSlug, enhanceLevel: row.enhanceLevel }));
   const running = skills.filter((row) => row.runningSlot).map((row) => ({ slug: row.skillSlug, level: row.level }));
-  const stats = combatStats(world, state.realmSlug, equipped, running);
+  const beast = await beastFight(tx, playerId, now);
+  const stats = foldBeastStats(world, state.realmSlug, combatStats(world, state.realmSlug, equipped, running), beast.bonus);
   const masteryOf = new Map(skills.map((row) => [row.skillSlug, row.mastery ?? 0]));
   const combatSkills = toCombatSkills(
     skills.map((s) => ({ skillSlug: s.skillSlug, runningSlot: s.runningSlot })),
@@ -410,6 +413,7 @@ async function playerFighter(tx: Tx, world: World, playerId: string) {
   return {
     side: { attack: stats.attack, defense: stats.defense, hp: stats.hp, interval: stats.interval },
     skills: combatSkills,
+    companions: beast.companions,
     power: stats.power,
   };
 }
@@ -633,7 +637,7 @@ export async function battleFog(
     throw new AppError("INVALID_INPUT", "不能对这个开战");
   }
 
-  const fighter = await playerFighter(tx, world, playerId);
+  const fighter = await playerFighter(tx, world, playerId, now);
   const runtime = runtimeConfigOf(world.globals.tuning?.battle);
   const skills = applySchoolResonance(configuredSkills(fighter.skills, runtime));
   const playerSide = { ...fighter.side, ...combatTraits(skills, runtime) };
@@ -644,7 +648,7 @@ export async function battleFog(
     simulateBattle(
       playerSide,
       monsterSide,
-      { ...battleConfigOf(world), timeLimitSeconds, rage: runtime.rage },
+      { ...battleConfigOf(world), timeLimitSeconds, rage: runtime.rage, companions: fighter.companions },
       skills,
     );
 

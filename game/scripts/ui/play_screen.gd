@@ -87,8 +87,14 @@ var _fog_page
 var _combat_recovery_checked := false
 var _cave_page: CavePage
 const MAIL_BOX := preload("res://scripts/ui/mail_box.gd")
+const QUIZ_PAGE := preload("res://scripts/ui/pages/quiz_page.gd")
+const BEAST_PAGE := preload("res://scripts/ui/pages/beast_page.gd")
+const TOWER_PAGE := preload("res://scripts/ui/pages/tower_page.gd")
 var _offline_popup: OfflinePopup
 var _mail_box
+var _quiz_page
+var _beast_page
+var _tower_page
 var _success_popup: BreakthroughSuccess
 var _pages: Dictionary = {}
 var _mock_tag: Label
@@ -96,6 +102,10 @@ var _offline_shown_id := ""
 var _heartbeats := 0
 var _last_inset := Vector4(-1, -1, -1, -1)
 var _last_view := Vector2.ZERO
+var _layout_stamp := ""
+var _dot_bag_sig := 0
+var _dot_bag_on := false
+var _dot_bag_full := false
 var _update_service: UpdateService
 var _update_prompt: UpdatePrompt
 ## 后台公告：心跳 /me/state.notices → 排队，一次弹一条（不打断战斗、突破和其他弹窗）。
@@ -272,10 +282,12 @@ func _build_shell() -> void:
 	_home_page.adventure_requested.connect(func() -> void: _show_page(PAGE_ADVENTURE))
 	_home_page.page_requested.connect(_on_page_requested)
 	_home_page.offline_requested.connect(_reopen_offline)
+	_home_page.quiz_requested.connect(func() -> void: await _open_quiz())
 	_stage_page = StagePage.new()
 	_stage_page.stage_selected.connect(_select_stage)
 	_stage_page.challenge_requested.connect(_open_battle)
 	_stage_page.fog_requested.connect(func() -> void: await _open_fog())
+	_stage_page.tower_requested.connect(func() -> void: await _open_tower())
 	_stage_page.idle_stage_requested.connect(_on_idle_stage)
 	_stage_page.back_requested.connect(func() -> void: _show_page(PAGE_CULTIVATE))
 	_stage_page.salvage_requested.connect(open_salvage)
@@ -300,6 +312,7 @@ func _build_shell() -> void:
 	_skill_page.action_requested.connect(_on_skill_action)
 	_cave_page = CavePage.new()
 	_cave_page.fog_requested.connect(func() -> void: await _open_fog())
+	_cave_page.beast_requested.connect(func() -> void: await _open_beast())
 	_cave_page.back_requested.connect(func() -> void: _show_page(PAGE_CULTIVATE))
 	_cave_page.action_requested.connect(_on_dongfu_action)
 	_cave_page.enhance_entry_requested.connect(open_enhance_entry)
@@ -401,6 +414,26 @@ func _build_shell() -> void:
 	_mail_box.toast_line.connect(func(text: String) -> void: _toast.say(text))
 	add_child(_mail_box)
 	_top_bar.mail_pressed.connect(_open_mail)
+	_quiz_page = QUIZ_PAGE.new()
+	_quiz_page.z_index = Z_POPUP
+	_quiz_page.visible = false
+	_quiz_page.closed.connect(func() -> void: _quiz_page.visible = false)
+	_quiz_page.start_requested.connect(func() -> void: await _quiz_post("/api/v1/me/quiz/start", {}))
+	_quiz_page.answer_requested.connect(func(choice: int) -> void: await _quiz_post("/api/v1/me/quiz/answer", {"choice": choice}))
+	_quiz_page.timeout_requested.connect(func() -> void: await _quiz_post("/api/v1/me/quiz/answer", {"timeout": true}))
+	add_child(_quiz_page)
+	_beast_page = BEAST_PAGE.new()
+	_beast_page.z_index = Z_POPUP
+	_beast_page.visible = false
+	_beast_page.closed.connect(func() -> void: _beast_page.visible = false)
+	_beast_page.act_requested.connect(func(path: String, body: Dictionary) -> void: await _beast_post(path, body))
+	add_child(_beast_page)
+	_tower_page = TOWER_PAGE.new()
+	_tower_page.z_index = Z_POPUP
+	_tower_page.visible = false
+	_tower_page.closed.connect(func() -> void: _tower_page.visible = false)
+	_tower_page.act_requested.connect(func(path: String, body: Dictionary) -> void: await _tower_post(path, body))
+	add_child(_tower_page)
 	_settings = SettingsView.new()
 	_settings.z_index = Z_POPUP
 	_settings.logout_confirmed.connect(logout)
@@ -435,10 +468,19 @@ func _build_shell() -> void:
 ## 按安全区排布顶部栏、内容区和底部页签。桌面上安全区为 0。
 func _apply_layout() -> void:
 	var inset := UiSafeArea.current(get_viewport())
-	if OS.is_debug_build() and (inset != _last_inset or get_viewport_rect().size != _last_view):
+	var view := get_viewport_rect().size
+	var height := _top_bar.content_height() if _top_bar != null else 0.0
+	var stamp := "%s|%s|%s|%s" % [inset, view, _page, height]
+	if stamp == _layout_stamp:
+		return
+	_layout_stamp = stamp
+	if OS.is_debug_build() and (inset != _last_inset or view != _last_view):
 		_last_inset = inset
-		_last_view = get_viewport_rect().size
+		_last_view = view
 		print("[layout] 视口 %s  窗口 %s  安全区(左,上,右,下) %s" % [_last_view, DisplayServer.window_get_size(), inset])
+	else:
+		_last_inset = inset
+		_last_view = view
 	_top_bar.apply_safe_area(inset)
 	_tab_bar.apply_safe_area(inset)
 	_page_host.offset_left = float(UiTokens.PAGE_MARGIN) + inset.x
@@ -490,9 +532,11 @@ func _show_page(page: String) -> void:
 	var page_node := _pages[page] as Control
 	_backdrop.set_sheet_anchor(page_node.call("sheet_anchor") if page_node.has_method("sheet_anchor") else null, float(page_node.call("sheet_pad")) if page_node.has_method("sheet_pad") else 52.0)
 	if page == PAGE_BAG:
+		_bag_page.bind(_state, _content, _flags)
 		_bag_page.mark_visible_seen()
 		_update_dots()
 	_sync_guide()
+	_bind_open_page()
 
 
 func _on_logged_in() -> void:
@@ -689,6 +733,130 @@ func _on_mail_counts(mail: Dictionary) -> void:
 		_top_bar.bind(_state)
 
 
+func _show_quiz(result: Dictionary) -> void:
+	if _quiz_page == null:
+		return
+	_quiz_page.show_status(result)
+	if _home_page != null and _home_page.has_method("set_quiz_caption"):
+		_home_page.set_quiz_caption(_quiz_caption(result))
+
+
+func _quiz_caption(data: Dictionary) -> String:
+	if bool(data.get("finished", false)):
+		return "今日已答"
+	if str(data.get("phase", "")) == "open":
+		return "论道进行中"
+	if str(data.get("phase", "")) == "after":
+		return "今日已散场"
+	return "午时论道"
+
+
+func _open_tower() -> void:
+	if _tower_page == null:
+		return
+	if _mock:
+		_toast.say_neutral("演示模式暂不支持通天塔")
+		return
+	if _busy:
+		return
+	_busy = true
+	var result := await ApiClient.request_json(HTTPClient.METHOD_GET, "/api/v1/me/tower", {}, PlayerApi.token())
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	_tower_page.show_status(result)
+	_tower_page.visible = true
+	await _refresh_state()
+
+
+func _tower_post(path: String, body: Dictionary) -> void:
+	if _tower_page == null or _busy:
+		return
+	_busy = true
+	var result := await _post(path, body)
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	var notice := str(result.get("notice", ""))
+	if not notice.is_empty():
+		_toast.say(notice)
+	_tower_page.show_status(result)
+	await _refresh_state()
+
+
+func _open_beast() -> void:
+	if _beast_page == null:
+		return
+	if _mock:
+		_toast.say_neutral("演示模式暂不支持灵宠")
+		return
+	if _busy:
+		return
+	_busy = true
+	var result := await ApiClient.request_json(HTTPClient.METHOD_GET, "/api/v1/me/beasts", {}, PlayerApi.token())
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	_beast_page.show_status(result)
+	_beast_page.visible = true
+	await _refresh_state()
+
+
+func _beast_post(path: String, body: Dictionary) -> void:
+	if _beast_page == null or _busy:
+		return
+	_busy = true
+	var result := await _post(path, body)
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	var notice := str(result.get("notice", ""))
+	if not notice.is_empty():
+		_toast.say(notice)
+	_beast_page.show_status(result)
+	await _refresh_state()
+
+
+func _open_quiz() -> void:
+	if _quiz_page == null:
+		return
+	if _mock:
+		_toast.say_neutral("演示模式暂不支持午时论道")
+		return
+	if _busy:
+		return
+	_busy = true
+	var result := await ApiClient.request_json(HTTPClient.METHOD_GET, "/api/v1/me/quiz", {}, PlayerApi.token())
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	_show_quiz(result)
+	_quiz_page.visible = true
+
+
+func _quiz_post(path: String, body: Dictionary) -> void:
+	if _quiz_page == null or _busy:
+		return
+	_busy = true
+	var result := await _post(path, body)
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	var notice := str(result.get("notice", ""))
+	var detail := str(result.get("detail", ""))
+	if not notice.is_empty():
+		_toast.say(notice if detail.is_empty() else "%s %s" % [notice, detail])
+	_show_quiz(result)
+	if bool(result.get("finished", false)):
+		await _refresh_state()
+
+
 ## 心跳：拉 /me/state，服务器按“距上次请求不超过在线窗口”判在线并结算击杀、掉落。
 func _refresh_state() -> void:
 	if _mock:
@@ -734,12 +902,11 @@ func _refresh_state() -> void:
 
 
 ## feedback = true 时（心跳 / 行动返回的新结算）把击杀、掉落反馈给修炼页。
+## 只重画当前看得见的那一页。藏着的页等切过去再画，避免每次心跳把历练、洞府、背包、功法整树拆掉，把点击堵在主线程上。
 func _render(feedback: bool = false) -> void:
 	_top_bar.bind(_state)
 	_apply_layout()
-	var breakthrough: Dictionary = _state.get("breakthrough", {}) if typeof(_state.get("breakthrough", null)) == TYPE_DICTIONARY else {}
-	var next_name := _realm_name(BagModel.plain(breakthrough.get("nextSlug", null)))
-	_home_page.bind(_state, _content, next_name)
+	_bind_open_page()
 	if feedback:
 		var last: Variant = _state.get("lastSettle", null)
 		if typeof(last) == TYPE_DICTIONARY:
@@ -753,13 +920,40 @@ func _render(feedback: bool = false) -> void:
 			_toast_auto_challenge()
 			_toast_idle_boss()
 	_flags.adopt_if_first_run(_item_ids())
-	_bag_page.bind(_state, _content, _flags)
-	_stage_render()
-	_skill_page.bind(_state, _content)
-	_cave_page.bind(_state, _content)
-	_breakthrough_page.bind(_state, _content, next_name, _realm_after(BagModel.plain(breakthrough.get("nextSlug", null))))
 	_update_dots()
 	_sync_guide()
+
+
+func _bind_open_page() -> void:
+	if _state.is_empty():
+		return
+	if _break_open:
+		_bind_breakthrough()
+		return
+	match _page:
+		PAGE_CULTIVATE:
+			_home_page.bind(_state, _content, _next_realm_name())
+		PAGE_ADVENTURE:
+			_stage_render()
+		PAGE_BAG:
+			_bag_page.bind(_state, _content, _flags)
+		PAGE_SKILL:
+			_skill_page.bind(_state, _content)
+		PAGE_CAVE:
+			_cave_page.bind(_state, _content)
+		PAGE_BREAKTHROUGH:
+			_bind_breakthrough()
+
+
+func _next_realm_name() -> String:
+	var breakthrough: Dictionary = _state.get("breakthrough", {}) if typeof(_state.get("breakthrough", null)) == TYPE_DICTIONARY else {}
+	return _realm_name(BagModel.plain(breakthrough.get("nextSlug", null)))
+
+
+func _bind_breakthrough() -> void:
+	var breakthrough: Dictionary = _state.get("breakthrough", {}) if typeof(_state.get("breakthrough", null)) == TYPE_DICTIONARY else {}
+	var next_slug := BagModel.plain(breakthrough.get("nextSlug", null))
+	_breakthrough_page.bind(_state, _content, _realm_name(next_slug), _realm_after(next_slug))
 
 
 ## 掉落物飞进底栏背包（float_drop/drop_fly + bag_pulse，README 3b/3c）：只在修炼页、只飞这次结算真的进了背包的物品
@@ -886,15 +1080,20 @@ func _update_dots() -> void:
 	_tab_bar.set_center("max" if not bool(view.has_next) else ("ready" if bool(view.can_start) else "hint"), _realm_name(BagModel.plain(_breakthrough_info().get("nextSlug", null))) if bool(view.has_next) else "已圆满")
 	_tab_bar.set_dot(PAGE_CULTIVATE, false)
 	_tab_bar.set_dot(PAGE_ADVENTURE, gain > 0.0 and bool(view.cultivation_ok) and not bool(view.boss_ok))
-	var bag := BagModel.from_state(_state, _content, _flags.seen)
-	var fresh := false
-	for item in bag.items:
-		if not bool(item.get("equipped", false)) and bool(item.get("is_new", false)) and _page != PAGE_BAG:
-			fresh = true
-	_tab_bar.set_dot(PAGE_BAG, fresh or not EquipModel.best_upgrades(bag).is_empty())
-	_tab_bar.set_full(PAGE_BAG, bag.is_full())  # 第五批 §17.5：满包时红点换 badge_full
-	var dongfu_view := CaveView.build(_state, _content)
-	var claimable: Dictionary = dongfu_view.get("claimable", {}) if typeof(dongfu_view.get("claimable", {})) == TYPE_DICTIONARY else {}
+	var bag_sig := hash([_state.get("items", []), _state.get("slotEnhances", null), _state.get("enhanceExp", 0), _state.get("essence", null), _flags.seen, _page == PAGE_BAG, _content.get("contentVersion", 0)])
+	if bag_sig != _dot_bag_sig:
+		_dot_bag_sig = bag_sig
+		var bag := BagModel.from_state(_state, _content, _flags.seen)
+		var fresh := false
+		for item in bag.items:
+			if not bool(item.get("equipped", false)) and bool(item.get("is_new", false)) and _page != PAGE_BAG:
+				fresh = true
+		_dot_bag_on = fresh or not EquipModel.best_upgrades(bag).is_empty()
+		_dot_bag_full = bag.is_full()
+	_tab_bar.set_dot(PAGE_BAG, _dot_bag_on)
+	_tab_bar.set_full(PAGE_BAG, _dot_bag_full)  # 第五批 §17.5：满包时红点换 badge_full
+	var dongfu: Dictionary = _state.get("dongfu", {}) if typeof(_state.get("dongfu", null)) == TYPE_DICTIONARY else {}
+	var claimable: Dictionary = dongfu.get("claimable", {}) if typeof(dongfu.get("claimable", null)) == TYPE_DICTIONARY else {}
 	_tab_bar.set_dot(PAGE_CAVE, int(claimable.get("plots", 0)) + int(claimable.get("alchemy", 0)) + int(claimable.get("scripture", 0)) > 0)
 
 
@@ -1096,6 +1295,7 @@ func _open_breakthrough() -> void:
 	_break_gen += 1
 	_sync_guide()
 	_breakthrough_page.hide_success_banner()
+	_bind_breakthrough()
 	_break_layer.visible = true
 	_breakthrough_page.visible = true
 	_breakthrough_page.pop_in()
@@ -1107,6 +1307,7 @@ func _close_breakthrough() -> void:
 		return
 	_break_open = false
 	_break_gen += 1
+	_bind_open_page()
 	var gen := _break_gen
 	_breakthrough_page.pop_out(func() -> void:
 		if gen == _break_gen and not _break_open:

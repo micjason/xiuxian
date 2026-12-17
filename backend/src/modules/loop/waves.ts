@@ -100,7 +100,7 @@ export function cycleFor(
   rules: GameRules,
   stats: { attack: number; defense: number; hp: number; interval: number },
   monster: StageMonster,
-  battle: { rage?: RageRule; skills?: CombatSkill[] } = {},
+  battle: { rage?: RageRule; skills?: CombatSkill[]; companions?: CombatSkill[] } = {},
 ): WaveCycle {
   return waveCycle(
     { attack: stats.attack, defense: stats.defense, hp: stats.hp, interval: stats.interval },
@@ -112,6 +112,7 @@ export function cycleFor(
       defenseConstant: rules.defenseConstant,
       timeLimitSeconds: rules.timeLimitSeconds,
       rage: battle.rage,
+      companions: battle.companions,
     },
     battle.skills ?? [],
   );
@@ -135,7 +136,7 @@ export async function settleWaves(
     consumedSeconds: number;
     capacity: number;
     now: Date;
-    battle?: { rage?: RageRule; skills?: CombatSkill[] };
+    battle?: { rage?: RageRule; skills?: CombatSkill[]; companions?: CombatSkill[] };
   },
 ): Promise<WaveSettlement> {
   const monster = input.stage.monsters?.[0];
@@ -259,7 +260,7 @@ export async function settleOfflineSeedDrops(
     countedSeconds: number;
     capacity: number;
     now: Date;
-    battle?: { rage?: RageRule; skills?: CombatSkill[] };
+    battle?: { rage?: RageRule; skills?: CombatSkill[]; companions?: CombatSkill[] };
   },
 ): Promise<WaveDrop[]> {
   const monster = input.stage.monsters?.[0];
@@ -335,7 +336,7 @@ export async function settleOfflineIdleDrops(
     remainderSeconds: number;
     capacity: number;
     now: Date;
-    battle?: { rage?: RageRule; skills?: CombatSkill[] };
+    battle?: { rage?: RageRule; skills?: CombatSkill[]; companions?: CombatSkill[] };
   },
 ): Promise<{ kills: number; drops: WaveDrop[]; bagFull: boolean; progress: number }> {
   const monster = input.stage.monsters?.[0];

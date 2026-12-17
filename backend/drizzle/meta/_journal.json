@@ -442,6 +442,34 @@
       "when": 1802200000000,
       "tag": "0082_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1802400000000,
+      "tag": "0083_quiz",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1802500000000,
+      "tag": "0084_quiz_board",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1802600000000,
+      "tag": "0085_beast",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1802700000000,
+      "tag": "0086_tower",
+      "breakpoints": true
     }
   ]
 }

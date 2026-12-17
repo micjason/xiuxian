@@ -11,7 +11,9 @@ import {
   playerStates,
   players,
 } from "../../db/schema.js";
-import { simulateBattle, toCombatSkills, type BattleResult, type UltConfig } from "../combat/battle.js";
+import { simulateBattle, toCombatSkills, type BattleResult, type CombatSkill, type UltConfig } from "../combat/battle.js";
+import { beastFight } from "../beast/service.js";
+import { foldBeastStats } from "../beast/fold.js";
 import { applySchoolResonance, YANGXIN_RESONANCE_BP } from "../combat/skill-resonance.js";
 import { applyMastery } from "../combat/mastery.js";
 import { bossTrialConfig } from "../combat/boss-trial.js";
@@ -470,11 +472,14 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
   }
   let pieces = await loadPieces(tx, playerId);
   const activeBuffRows = await listActiveBuffs(tx, playerId, now);
-  const stats = applyBuffsToStats(
-    statsOf(world, state.realmSlug, pieces.items, pieces.skills),
-    sumActiveBuffs(activeBuffRows),
+  const beast = await beastFight(tx, playerId, now);
+  let stats = foldBeastStats(
     world,
+    state.realmSlug,
+    applyBuffsToStats(statsOf(world, state.realmSlug, pieces.items, pieces.skills), sumActiveBuffs(activeBuffRows), world),
+    beast.bonus,
   );
+  const companions = beast.companions;
   const rules = readGameRules(world);
   const realm = realmOf(world, state.realmSlug);
   const settled = settleTicks({
@@ -505,14 +510,14 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
       consumedSeconds,
       capacity: rules.bagCapacity + state.bagBonus,
       now,
-      battle: runningBattle(world, state.realmSlug, pieces.skills),
+      battle: { ...runningBattle(world, state.realmSlug, pieces.skills), companions },
     });
   } else if (online && stage) {
     waves = { ...EMPTY_WAVES, online, stageSlug: stage.slug, monsterName: stage.monsters?.[0]?.name ?? null, progress: state.waveProgress, deathsInRow: state.waveDeathsInRow };
   } else if (!online && stage && settled.countedSeconds > 0) {
     // 离线：等效击杀 = countedSeconds / waveCycle（余数携带），掷 idleDropTableSlug；种子仍按估算击杀发。
     // 不额外 ×0.5（离线上限已管时长）。满包装备跳过并 notice。
-    const battle = runningBattle(world, state.realmSlug, pieces.skills);
+    const battle = { ...runningBattle(world, state.realmSlug, pieces.skills), companions };
     const idle = await settleOfflineIdleDrops(tx, world, playerId, {
       rules,
       stage,
@@ -604,12 +609,12 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
     if (online) {
       idleWaves = waves.wavesCompleted;
     } else if (stage.monsters?.[0]) {
-      idleWaves = wavesCompletedIn(0, consumedSeconds, cycleFor(rules, stats, stage.monsters[0], runningBattle(world, state.realmSlug, pieces.skills)));
+      idleWaves = wavesCompletedIn(0, consumedSeconds, cycleFor(rules, stats, stage.monsters[0], { ...runningBattle(world, state.realmSlug, pieces.skills), companions }));
     }
   }
   let idleBoss: IdleBossResult | null = null;
   if (!activeCombat && stage && idleWaves > 0) {
-    idleBoss = await settleIdleBosses(tx, world, playerId, { state: kept, stats, pieces, access }, stage, idleWaves, now);
+    idleBoss = await settleIdleBosses(tx, world, playerId, { state: kept, stats, pieces, access, companions }, stage, idleWaves, now);
     if (idleBoss) {
       const [fresh] = await tx.select().from(playerStates).where(eq(playerStates.playerId, playerId)).limit(1);
       kept = fresh ?? kept;
@@ -619,7 +624,7 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
   // 自动挑战（首领规则「允许自动挑战」）：挂机关卡的首领还没击败、战力 ≥ 推荐战力 × 比例时，结算里直接打一场。
   let autoChallenge: AutoChallengeResult | null = null;
   if (!activeCombat && options.autoChallenge !== false && stage) {
-    autoChallenge = await tryAutoChallenge(tx, world, playerId, { state: kept, stats, pieces, access }, stage, now);
+    autoChallenge = await tryAutoChallenge(tx, world, playerId, { state: kept, stats, pieces, access, companions }, stage, now);
     if (autoChallenge) {
       const [fresh] = await tx.select().from(playerStates).where(eq(playerStates.playerId, playerId)).limit(1);
       kept = fresh ?? kept;
@@ -641,6 +646,7 @@ async function settleLocked(tx: Tx, playerId: string, world: World, now: Date, o
     now,
     offlineReport,
     activeBuffs: activeBuffRows,
+    companions,
   };
 }
 
@@ -836,7 +842,7 @@ function bossDailyTotalDto(world: World, settled: Awaited<ReturnType<typeof sett
 function waveDto(world: World, settled: Awaited<ReturnType<typeof settleLocked>>) {
   const rules = readGameRules(world);
   const monster = settled.stage?.monsters?.[0];
-  const cycle = monster ? cycleFor(rules, settled.stats, monster, runningBattle(world, settled.state.realmSlug, settled.pieces.skills)) : null;
+  const cycle = monster ? cycleFor(rules, settled.stats, monster, { ...runningBattle(world, settled.state.realmSlug, settled.pieces.skills), companions: settled.companions }) : null;
   return {
     available: Boolean(settled.stage && monster),
     stageSlug: settled.stage?.slug ?? null,
@@ -1049,7 +1055,7 @@ export async function challengeStage(tx: Tx, world: World, playerId: string, sta
   return { ...fought, state: await stateDto(tx, world, playerId, after) };
 }
 
-type FightInput = Pick<Awaited<ReturnType<typeof settleLocked>>, "state" | "stats" | "pieces">;
+type FightInput = Pick<Awaited<ReturnType<typeof settleLocked>>, "state" | "stats" | "pieces"> & { companions?: CombatSkill[] };
 
 /**
  * 打一场首领（手动挑战、自动挑战、挂机刷首领共用）：模拟战斗（运转中的技能写入战报）、发奖励、记进度、解锁下一关。调用方已经检查过能不能打。
@@ -1103,7 +1109,7 @@ async function fightStageBoss(tx: Tx, world: World, playerId: string, settled: F
   // Compatibility field for older clients; automatic rage casts live in log,
   // not in the retired manual-ult command/result channel.
   const trial = bossTrialConfig(boss && "trial" in boss ? boss.trial : null);
-  const battle = { ...(fight.resolvedBattle ?? simulateBattle(playerSide, monsterSide, { ...battleConfigOf(world), rage: runtime.rage, ...(trial ? { trial } : {}) }, skills)), ultCasts: [] };
+  const battle = { ...(fight.resolvedBattle ?? simulateBattle(playerSide, monsterSide, { ...battleConfigOf(world), rage: runtime.rage, companions: settled.companions, ...(trial ? { trial } : {}) }, skills)), ultCasts: [] };
   const playback = { player: playerSide, monster: { ...monsterSide, name: boss?.name ?? stage.bossName, artKey: boss?.artKey }, timeLimitSeconds: battleConfigOf(world).timeLimitSeconds, canSkip: runtime.skipAfterWin && Boolean(progress.firstClearedAt), rageMax: runtime.rage.max, speeds: runtime.speeds };
   if (fight.preview) return { battle, playback, drops: [] as { itemSlug: string; quantity: number; decomposed?: boolean; enhanceExp?: number; dropped?: boolean; freed?: { itemSlug: string; enhanceExp: number }[] }[], bagFull: false, reward: null };
   const drops: { itemSlug: string; quantity: number; decomposed?: boolean; enhanceExp?: number; dropped?: boolean; freed?: { itemSlug: string; enhanceExp: number }[] }[] = [];

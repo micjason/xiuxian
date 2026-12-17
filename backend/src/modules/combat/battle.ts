@@ -179,6 +179,8 @@ export type BattleConfig = {
   random?: () => number;
   /** 这一关首领的机制。不填就是纯数值。 */
   trial?: BossTrialConfig;
+  /** 上阵灵宠。每 6 次普攻轮到一只，不占用功法的出手。 */
+  companions?: CombatSkill[];
 };
 
 function trimLog(log: BattleEvent[]): BattleEvent[] {
@@ -345,6 +347,14 @@ export function simulateBattle(player: BattleSide, boss: BattleSide, config: Bat
         if (bossHp <= 0) return done(true, "win", next);
         if (skill.followUp && bossHp > 0) {
           strike(next, "player", "attack", 8000);
+          if (bossHp <= 0) return done(true, "win", next);
+        }
+      }
+      const companions = config.companions ?? [];
+      if (bossHp > 0 && companions.length > 0 && playerAttacks % 6 === 0) {
+        const companion = companions[(Math.floor(playerAttacks / 6) - 1) % companions.length];
+        if (companion) {
+          strike(next, "player", "skill", companion.damageMultBp, companion);
           if (bossHp <= 0) return done(true, "win", next);
         }
       }

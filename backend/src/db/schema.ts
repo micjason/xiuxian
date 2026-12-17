@@ -886,6 +886,128 @@ export const playerDongfuForge = pgTable(
   (table) => [index("player_dongfu_forge_player_idx").on(table.playerId)],
 );
 
+/** 午时论道：每人每天一份答卷。choices 里 -1 表示超时或散场未答。elapsed_ms 与 choices 对齐，用来比名次。 */
+export const playerQuizDays = pgTable(
+  "player_quiz_days",
+  {
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    dayKey: text("day_key").notNull(),
+    choices: jsonb("choices").$type<number[]>().notNull().default([]),
+    elapsedMs: jsonb("elapsed_ms").$type<number[]>().notNull().default([]),
+    questionStartedAt: timestamp("question_started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    stonesGranted: integer("stones_granted").notNull().default(0),
+    cultivationGranted: doublePrecision("cultivation_granted").notNull().default(0),
+    streak: integer("streak").notNull().default(0),
+    streakStones: integer("streak_stones").notNull().default(0),
+    rank: integer("rank"),
+    rankStones: integer("rank_stones").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.playerId, table.dayKey] }), index("player_quiz_days_day_idx").on(table.dayKey)],
+);
+
+/** 某一天的名次已经算过。散场后第一次有人打开论道时写入，避免重复发传书。 */
+export const quizDaySettlements = pgTable("quiz_day_settlements", {
+  dayKey: text("day_key").primaryKey(),
+  settledAt: timestamp("settled_at", { withTimezone: true }).notNull(),
+});
+
+/** 灵宠：魂火、阴气、灵棺和当天的收取次数。 */
+export const playerBeastHalls = pgTable("player_beast_halls", {
+  playerId: uuid("player_id")
+    .primaryKey()
+    .references(() => players.id, { onDelete: "cascade" }),
+  coffinLevel: integer("coffin_level").notNull().default(1),
+  soulFire: integer("soul_fire").notNull().default(0),
+  yinQi: integer("yin_qi").notNull().default(0),
+  soulClaimDay: text("soul_claim_day"),
+  seekDay: text("seek_day"),
+  seekCount: integer("seek_count").notNull().default(0),
+  yinBuyDay: text("yin_buy_day"),
+  yinBought: integer("yin_bought").notNull().default(0),
+});
+
+/** 一只灵宠。deploy_slot 1 到 3 是上阵顺序。没上阵的也算一部分属性。塑魂只升不退。 */
+export const playerBeasts = pgTable(
+  "player_beasts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    realmOrder: integer("realm_order").notNull().default(0),
+    realmXp: doublePrecision("realm_xp").notNull().default(0),
+    star: integer("star").notNull().default(0),
+    deploySlot: integer("deploy_slot"),
+    inCoffin: boolean("in_coffin").notNull().default(false),
+    weaponItemId: uuid("weapon_item_id").references(() => playerItems.id, { onDelete: "set null" }),
+    clothesItemId: uuid("clothes_item_id").references(() => playerItems.id, { onDelete: "set null" }),
+    extraSkillSlug: text("extra_skill_slug"),
+    coffinSince: timestamp("coffin_since", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("player_beasts_player_slug").on(table.playerId, table.slug),
+    uniqueIndex("player_beasts_deploy_idx").on(table.playerId, table.deploySlot).where(sql`${table.deploySlot} is not null`),
+    uniqueIndex("player_beasts_coffin_idx").on(table.playerId).where(sql`${table.inCoffin} = true`),
+    uniqueIndex("player_beasts_weapon_idx").on(table.weaponItemId).where(sql`${table.weaponItemId} is not null`),
+    uniqueIndex("player_beasts_clothes_idx").on(table.clothesItemId).where(sql`${table.clothesItemId} is not null`),
+  ],
+);
+
+/** 通天塔。层数、塔币、赐福和护持都只在这座塔里，不写回战力和修为。 */
+export const playerTowers = pgTable(
+  "player_towers",
+  {
+    playerId: uuid("player_id")
+      .primaryKey()
+      .references(() => players.id, { onDelete: "cascade" }),
+    highestFloor: integer("highest_floor").notNull().default(0),
+    reachedAt: timestamp("reached_at", { withTimezone: true }),
+    climbSeconds: integer("climb_seconds").notNull().default(0),
+    coins: integer("coins").notNull().default(0),
+    attackStacks: integer("attack_stacks").notNull().default(0),
+    defenseStacks: integer("defense_stacks").notNull().default(0),
+    hpStacks: integer("hp_stacks").notNull().default(0),
+    pendingFloor: integer("pending_floor"),
+    pendingOptions: jsonb("pending_options").notNull().default([]),
+    guardReady: boolean("guard_ready").notNull().default(false),
+    sweepDay: text("sweep_day"),
+    sweepCount: integer("sweep_count").notNull().default(0),
+    sweepsBought: integer("sweeps_bought").notNull().default(0),
+    weekKey: text("week_key"),
+    weekGain: integer("week_gain").notNull().default(0),
+    weekAt: timestamp("week_at", { withTimezone: true }),
+    lastWeekGain: integer("last_week_gain").notNull().default(0),
+    lastWeekRank: integer("last_week_rank"),
+    lastWeekCoins: integer("last_week_coins").notNull().default(0),
+    lastFight: jsonb("last_fight"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("player_towers_week_idx").on(table.weekKey), index("player_towers_floor_idx").on(table.highestFloor)],
+);
+
+/** 某一周的通天塔名次已经算过。到了下一周，第一次有人打开塔时写入。 */
+export const towerWeekSettlements = pgTable("tower_week_settlements", {
+  weekKey: text("week_key").primaryKey(),
+  settledAt: timestamp("settled_at", { withTimezone: true }).notNull(),
+});
+
+export const playerBeastFragments = pgTable(
+  "player_beast_fragments",
+  {
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.playerId, table.slug] })],
+);
+
 /** 藏经阁研修。和炼丹共用队列长度；取消未完成的研修会退还技能书。 */
 export const playerDongfuScripture = pgTable(
   "player_dongfu_scripture",

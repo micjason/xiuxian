@@ -11,6 +11,9 @@ signal adventure_requested
 signal page_requested(page: String)
 ## 有未领取的离线收益报告时，点左下宝箱再打开离线弹窗（点空白关掉后的再领入口）。
 signal offline_requested
+signal quiz_requested
+
+var _quiz_entry: Button
 
 const FEED_SECONDS := 9.0
 const FEED_MAX := 3
@@ -100,6 +103,17 @@ func _build_hero() -> void:
 	hero.size = Vector2(820, 800)
 	_hero.add_child(hero)
 	_build_chest()
+	_quiz_entry = QKit.button("午时论道", "o", 72, 28)
+	_quiz_entry.name = "QuizEntry"
+	_quiz_entry.position = Vector2(700, 400) - ORIGIN
+	_quiz_entry.size = Vector2(300, 80)
+	_quiz_entry.pressed.connect(func() -> void: quiz_requested.emit())
+	_hero.add_child(_quiz_entry)
+
+
+func set_quiz_caption(text: String) -> void:
+	if _quiz_entry != null and not text.is_empty():
+		_quiz_entry.text = text
 
 
 ## 左下宝箱 + 「+收益」气泡。

@@ -11,6 +11,7 @@ export type WaveConfig = {
   /** 和首领战同一个时限。不传则用 45 秒，不再用 600 秒把打不过的怪磨死。 */
   timeLimitSeconds?: number;
   rage?: RageRule;
+  companions?: CombatSkill[];
 };
 
 export type WaveEvent = { t: number; kind: "kill" | "death" };
@@ -42,7 +43,7 @@ export function waveCycle(player: BattleSide, monster: WaveMonster, config: Wave
     const fight = simulateBattle(
       { ...player, hp },
       monster,
-      { timeLimitSeconds: config.timeLimitSeconds ?? 45, defenseConstant: config.defenseConstant, rage: config.rage },
+      { timeLimitSeconds: config.timeLimitSeconds ?? 45, defenseConstant: config.defenseConstant, rage: config.rage, companions: config.companions },
       skills,
     );
     total += fight.durationSeconds;

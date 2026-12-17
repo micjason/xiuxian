@@ -176,6 +176,10 @@ func sheet_top() -> float:
 
 
 func _process(_delta: float) -> void:
+	if _sheet_anchor == null or not is_instance_valid(_sheet_anchor) or not _sheet_anchor.is_visible_in_tree():
+		if _sheet.visible:
+			_sheet.visible = false
+		return
 	_update_sheet()
 
 

@@ -13,6 +13,7 @@ signal idle_stage_requested(slug: String)
 signal back_requested
 ## 首页移除侧栏后，秘境入口收进关卡横幅的地点弹层，避免功能失联。
 signal fog_requested
+signal tower_requested
 ## 第五批（SPEC_Q §17.5）：点「行囊已满」提示条 / 「去分解」→ 直接打开分解弹窗（外壳管）。
 signal salvage_requested
 
@@ -35,6 +36,7 @@ var _scene: Control
 var _banner_title: Label
 var _banner_chip: Label
 var _pips: Array[Control] = []
+var _scene_sig := 0
 var _monster: TextureRect
 var _monster_far: TextureRect
 var _monster_chip: Label
@@ -464,11 +466,7 @@ func preview_slug() -> String:
 func bind(state: Dictionary, content: Dictionary, selected_slug: String) -> void:
 	_state = state
 	_content = content
-	_chapters = StageAccessView.chapters(content, state)
-	_chapter_fx = {}
-	for chapter in _chapters:
-		for row in chapter.cards:
-			_chapter_fx[str(row.slug)] = str(chapter.boss_fx)
+	_ensure_chapters()
 	selected = selected_slug
 	# 页签跟着选中的关卡走（点页签时 select_tab 会把选中换到那一章，两边一致）。
 	var own := StageAccessView.chapter_of(_chapters, selected)
@@ -481,6 +479,28 @@ func bind(state: Dictionary, content: Dictionary, selected_slug: String) -> void
 	_render_bag_hint()
 	_render_preview()
 	_render_stages_if_changed()
+
+
+var _access_sig := 0
+var _chapters_content_id: Variant = null
+
+
+func _ensure_chapters() -> void:
+	var stage_count := 0
+	var stages: Variant = _content.get("stages", [])
+	if stages is Array:
+		stage_count = (stages as Array).size()
+	var content_id: Variant = _content.get("contentVersion", stage_count)
+	var access_sig := hash(_state.get("stageAccess", null))
+	if access_sig == _access_sig and content_id == _chapters_content_id and not _chapters.is_empty():
+		return
+	_access_sig = access_sig
+	_chapters_content_id = content_id
+	_chapters = StageAccessView.chapters(_content, _state)
+	_chapter_fx = {}
+	for chapter in _chapters:
+		for row in chapter.cards:
+			_chapter_fx[str(row.slug)] = str(chapter.boss_fx)
 
 
 func _has_chapter(slug: String) -> bool:
@@ -524,8 +544,7 @@ func _stages_signature() -> int:
 	var wave := _wave()
 	return hash([_chapters, selected, _tab, int(_state.get("power", 0)), str(_state.get("realmName", "")),
 		wave.get("stageSlug", null), wave.get("chosenStageSlug", null), wave.get("selectable", []),
-		_state.get("challengeCooldownSeconds", null), _state.get("bossDaily", null),
-		StageAccessView.daily_total(_state), busy])
+		_state.get("bossDaily", null), StageAccessView.daily_total(_state), busy])
 
 
 func set_busy(value: bool) -> void:
@@ -556,6 +575,11 @@ func _render_scene() -> void:
 	_monster_far.flip_h = flip
 	_monster.visible = false
 	_monster_far.visible = tex != null
+	var scene_sig := _scene_signature(wave, shown)
+	if scene_sig == _scene_sig and not _pips.is_empty():
+		_refresh_wave(shown)
+		return
+	_scene_sig = scene_sig
 	var pip_row := _scene.find_child("PipRow", true, false) as HBoxContainer
 	while pip_row.get_child_count() > 1:
 		var child := pip_row.get_child(1)
@@ -580,6 +604,27 @@ func _render_scene() -> void:
 
 
 ## 把内容技能和运转中的技能交给挂机特效。只读配置，不画充能或技能按钮。
+func _scene_signature(wave: Dictionary, shown: Dictionary) -> int:
+	var mon: Dictionary = wave.get("monster", {}) if typeof(wave.get("monster", null)) == TYPE_DICTIONARY else {}
+	var skills: Array = []
+	var raw: Variant = _state.get("skills", [])
+	if raw is Array:
+		for row in raw:
+			if typeof(row) == TYPE_DICTIONARY:
+				skills.append([str((row as Dictionary).get("slug", "")), int((row as Dictionary).get("level", 0))])
+	return hash([
+		str(wave.get("stageSlug", "")),
+		str(wave.get("stageName", "")),
+		str(shown.get("monster", "")),
+		int(shown.get("wave_size", 3)),
+		bool(shown.get("available", false)),
+		float(shown.get("kill_cultivation", 0)),
+		int(mon.get("hp", 0)),
+		str(mon.get("artKey", "")),
+		skills,
+	])
+
+
 func _push_skill_sources() -> void:
 	if _battle_fx == null or not _battle_fx.has_method("set_skill_sources"):
 		return
@@ -645,6 +690,7 @@ func _render_stages() -> void:
 	UiKit.clear(_stage_box)
 	_challenge_button = null
 	_challenge_buttons.clear()
+	_stage_box.add_child(_tower_entry())
 	if _chapters.is_empty():
 		var empty := QKit.panel()
 		empty.panel.name = "NoStages"
@@ -703,6 +749,21 @@ func _show_idle_locations() -> void:
 		_close_stage_popup()
 		fog_requested.emit())
 	body.add_child(fog)
+	var tower := QKit.button("进入通天塔", "m", 100, 34)
+	tower.name = "TowerPopupEntry"
+	tower.disabled = busy
+	tower.pressed.connect(func() -> void:
+		_close_stage_popup()
+		tower_requested.emit())
+	body.add_child(tower)
+
+
+func _tower_entry() -> Button:
+	var button := QKit.button("通天塔", "o", 88, 30)
+	button.name = "TowerEntry"
+	button.disabled = busy
+	button.pressed.connect(func() -> void: tower_requested.emit())
+	return button
 
 
 ## 章节页签（SPEC_Q §14.5）：当前章橙色、已解锁奶油色、未解锁灰色带锁和条件（不可点）。

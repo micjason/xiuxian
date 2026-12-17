@@ -12,8 +12,10 @@ signal page_requested(page: String)
 ## 有未领取的离线收益报告时，点左下宝箱再打开离线弹窗（点空白关掉后的再领入口）。
 signal offline_requested
 signal quiz_requested
+signal road_requested
 
 var _quiz_entry: Button
+var _road_entry: Button
 
 const FEED_SECONDS := 9.0
 const FEED_MAX := 3
@@ -109,6 +111,12 @@ func _build_hero() -> void:
 	_quiz_entry.size = Vector2(300, 80)
 	_quiz_entry.pressed.connect(func() -> void: quiz_requested.emit())
 	_hero.add_child(_quiz_entry)
+	_road_entry = QKit.button("逢识", "o", 72, 28)
+	_road_entry.name = "RoadEntry"
+	_road_entry.position = Vector2(48, 400) - ORIGIN
+	_road_entry.size = Vector2(280, 80)
+	_road_entry.pressed.connect(func() -> void: road_requested.emit())
+	_hero.add_child(_road_entry)
 
 
 func set_quiz_caption(text: String) -> void:

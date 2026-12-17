@@ -14,6 +14,7 @@ signal back_requested
 ## 首页移除侧栏后，秘境入口收进关卡横幅的地点弹层，避免功能失联。
 signal fog_requested
 signal tower_requested
+signal road_requested
 ## 第五批（SPEC_Q §17.5）：点「行囊已满」提示条 / 「去分解」→ 直接打开分解弹窗（外壳管）。
 signal salvage_requested
 
@@ -691,6 +692,7 @@ func _render_stages() -> void:
 	_challenge_button = null
 	_challenge_buttons.clear()
 	_stage_box.add_child(_tower_entry())
+	_stage_box.add_child(_road_entry())
 	if _chapters.is_empty():
 		var empty := QKit.panel()
 		empty.panel.name = "NoStages"
@@ -756,6 +758,13 @@ func _show_idle_locations() -> void:
 		_close_stage_popup()
 		tower_requested.emit())
 	body.add_child(tower)
+	var road := QKit.button("逢识", "m", 100, 34)
+	road.name = "RoadPopupEntry"
+	road.disabled = busy
+	road.pressed.connect(func() -> void:
+		_close_stage_popup()
+		road_requested.emit())
+	body.add_child(road)
 
 
 func _tower_entry() -> Button:
@@ -763,6 +772,14 @@ func _tower_entry() -> Button:
 	button.name = "TowerEntry"
 	button.disabled = busy
 	button.pressed.connect(func() -> void: tower_requested.emit())
+	return button
+
+
+func _road_entry() -> Button:
+	var button := QKit.button("逢识", "o", 88, 30)
+	button.name = "RoadEntry"
+	button.disabled = busy
+	button.pressed.connect(func() -> void: road_requested.emit())
 	return button
 
 

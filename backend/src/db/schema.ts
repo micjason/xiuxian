@@ -996,6 +996,52 @@ export const towerWeekSettlements = pgTable("tower_week_settlements", {
   settledAt: timestamp("settled_at", { withTimezone: true }).notNull(),
 });
 
+/** 逢识：闻舟的交情、每天四次，以及他有没有留下。 */
+export const playerAcquaintances = pgTable("player_acquaintances", {
+  playerId: uuid("player_id")
+    .primaryKey()
+    .references(() => players.id, { onDelete: "cascade" }),
+  affinity: integer("affinity").notNull().default(0),
+  met: boolean("met").notNull().default(false),
+  staying: boolean("staying").notNull().default(false),
+  actionsDay: text("actions_day"),
+  actionsUsed: integer("actions_used").notNull().default(0),
+  giftDay: text("gift_day"),
+  sparDay: text("spar_day"),
+  demandDay: text("demand_day"),
+  visitDay: text("visit_day"),
+  companyDay: text("company_day"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 路上的人，每人只能答一次。选项本身就是钥匙。 */
+export const playerRoadChoices = pgTable(
+  "player_road_choices",
+  {
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    visitorId: text("visitor_id").notNull(),
+    optionId: text("option_id").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.playerId, table.visitorId] })],
+);
+
+/** 闻舟交代的事。打开之后就留着，关卡早就打过也能回来领。 */
+export const playerErrands = pgTable(
+  "player_errands",
+  {
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    errandId: text("errand_id").notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.playerId, table.errandId] })],
+);
+
 export const playerBeastFragments = pgTable(
   "player_beast_fragments",
   {

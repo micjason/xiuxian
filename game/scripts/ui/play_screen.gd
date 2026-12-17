@@ -90,11 +90,13 @@ const MAIL_BOX := preload("res://scripts/ui/mail_box.gd")
 const QUIZ_PAGE := preload("res://scripts/ui/pages/quiz_page.gd")
 const BEAST_PAGE := preload("res://scripts/ui/pages/beast_page.gd")
 const TOWER_PAGE := preload("res://scripts/ui/pages/tower_page.gd")
+const ROAD_PAGE := preload("res://scripts/ui/pages/acquaintance_page.gd")
 var _offline_popup: OfflinePopup
 var _mail_box
 var _quiz_page
 var _beast_page
 var _tower_page
+var _road_page
 var _success_popup: BreakthroughSuccess
 var _pages: Dictionary = {}
 var _mock_tag: Label
@@ -283,11 +285,13 @@ func _build_shell() -> void:
 	_home_page.page_requested.connect(_on_page_requested)
 	_home_page.offline_requested.connect(_reopen_offline)
 	_home_page.quiz_requested.connect(func() -> void: await _open_quiz())
+	_home_page.road_requested.connect(func() -> void: await _open_road())
 	_stage_page = StagePage.new()
 	_stage_page.stage_selected.connect(_select_stage)
 	_stage_page.challenge_requested.connect(_open_battle)
 	_stage_page.fog_requested.connect(func() -> void: await _open_fog())
 	_stage_page.tower_requested.connect(func() -> void: await _open_tower())
+	_stage_page.road_requested.connect(func() -> void: await _open_road())
 	_stage_page.idle_stage_requested.connect(_on_idle_stage)
 	_stage_page.back_requested.connect(func() -> void: _show_page(PAGE_CULTIVATE))
 	_stage_page.salvage_requested.connect(open_salvage)
@@ -434,6 +438,15 @@ func _build_shell() -> void:
 	_tower_page.closed.connect(func() -> void: _tower_page.visible = false)
 	_tower_page.act_requested.connect(func(path: String, body: Dictionary) -> void: await _tower_post(path, body))
 	add_child(_tower_page)
+	_road_page = ROAD_PAGE.new()
+	_road_page.z_index = Z_POPUP
+	_road_page.visible = false
+	_road_page.closed.connect(func() -> void: _road_page.visible = false)
+	_road_page.act_requested.connect(func(kind: String, extra: Dictionary) -> void:
+		var body := extra.duplicate()
+		body["kind"] = kind
+		await _road_post(body))
+	add_child(_road_page)
 	_settings = SettingsView.new()
 	_settings.z_index = Z_POPUP
 	_settings.logout_confirmed.connect(logout)
@@ -749,6 +762,41 @@ func _quiz_caption(data: Dictionary) -> String:
 	if str(data.get("phase", "")) == "after":
 		return "今日已散场"
 	return "午时论道"
+
+
+func _open_road() -> void:
+	if _road_page == null:
+		return
+	if _mock:
+		_toast.say_neutral("演示模式暂不支持逢识")
+		return
+	if _busy:
+		return
+	_busy = true
+	var result := await ApiClient.request_json(HTTPClient.METHOD_GET, "/api/v1/me/acquaintance", {}, PlayerApi.token())
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	_road_page.show_status(result)
+	_road_page.visible = true
+	await _refresh_state()
+
+
+func _road_post(body: Dictionary) -> void:
+	if _road_page == null or _busy:
+		return
+	_busy = true
+	var result := await _post("/api/v1/me/acquaintance/act", body)
+	_busy = false
+	if int(result.get("code", 0)) != 200:
+		_toast.say(PlayerApi.error_message(result), false)
+		return
+	var notice := str(result.get("notice", ""))
+	if not notice.is_empty() and notice != "<null>":
+		_toast.say(notice)
+	_road_page.show_status(result)
+	await _refresh_state()
 
 
 func _open_tower() -> void:

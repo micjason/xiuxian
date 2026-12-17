@@ -470,6 +470,13 @@
       "when": 1802700000000,
       "tag": "0086_tower",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1802800000000,
+      "tag": "0087_acquaintance",
+      "breakpoints": true
     }
   ]
 }

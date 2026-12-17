@@ -23,6 +23,7 @@ import { registerDongfuRoutes } from "./modules/dongfu/routes.js";
 import { registerQuizRoutes } from "./modules/quiz/routes.js";
 import { registerBeastRoutes } from "./modules/beast/routes.js";
 import { registerTowerRoutes } from "./modules/tower/routes.js";
+import { registerAcquaintanceRoutes } from "./modules/acquaintance/routes.js";
 import { registerBattlePreviewRoutes } from "./modules/battle-preview/routes.js";
 import { registerFogRoutes } from "./modules/fog/routes.js";
 import { registerSimRoutes } from "./modules/sim/routes.js";
@@ -102,6 +103,7 @@ export async function buildApp(
   await registerQuizRoutes(app, deps);
   await registerBeastRoutes(app, deps);
   await registerTowerRoutes(app, deps);
+  await registerAcquaintanceRoutes(app, deps);
   await registerFogRoutes(app, deps);
   await registerBattlePreviewRoutes(app, deps);
   await registerSimRoutes(app, deps);
@@ -125,6 +127,7 @@ export async function buildApp(
     await registerQuizRoutes(scope, deps);
     await registerBeastRoutes(scope, deps);
     await registerTowerRoutes(scope, deps);
+    await registerAcquaintanceRoutes(scope, deps);
     await registerFogRoutes(scope, deps);
     await registerBattlePreviewRoutes(scope, deps);
     await registerSimRoutes(scope, deps);

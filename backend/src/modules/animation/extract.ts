@@ -2,8 +2,16 @@ import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "../../shared/errors.js";
-const MAX_SECONDS = 8;
-const MAX_FRAMES = 96;
+export const MAX_SECONDS = 12;
+/** 一段视频按每秒 12 帧，12 秒大约 144 帧，留一点抽帧余量。 */
+export const MAX_UPLOAD_FRAMES = 156;
+/** 同一套人物可以分几次上传待机、出招、受击。6 段 12 秒视频大约 864 帧。 */
+export const MAX_CLIP_FRAMES = 900;
+export const FRAME_NAME = /^\d{2,3}\.png$/;
+
+export function frameFileName(index: number): string {
+  return `${String(index).padStart(2, "0")}.png`;
+}
 
 export function ffmpegBin(): string {
   return process.env.FFMPEG_PATH || "ffmpeg";
@@ -45,13 +53,15 @@ export async function framesFromVideo(inputPath: string, outputDir: string): Pro
   if (extracted.code !== 0) {
     throw new AppError("INVALID_INPUT", "抽帧失败，换一段较短的 mp4 或 webm");
   }
-  const names = (await readdir(outputDir)).filter((name) => name.endsWith(".png")).sort();
+  const names = (await readdir(outputDir))
+    .filter((name) => FRAME_NAME.test(name))
+    .sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10));
   if (names.length === 0) {
     throw new AppError("INVALID_INPUT", "这段视频没有抽出帧");
   }
-  if (names.length > MAX_FRAMES) {
+  if (names.length > MAX_UPLOAD_FRAMES) {
     await rm(outputDir, { recursive: true, force: true });
-    throw new AppError("INVALID_INPUT", `帧数超过 ${MAX_FRAMES}，请把视频剪到 8 秒以内`);
+    throw new AppError("INVALID_INPUT", `帧数超过 ${MAX_UPLOAD_FRAMES}，请把视频剪到 ${MAX_SECONDS} 秒以内`);
   }
   return names;
 }
@@ -59,12 +69,12 @@ export async function framesFromVideo(inputPath: string, outputDir: string): Pro
 export async function framesFromPngs(files: { filename: string; bytes: Buffer }[], outputDir: string): Promise<string[]> {
   await mkdir(outputDir, { recursive: true });
   const ordered = [...files].sort((a, b) => a.filename.localeCompare(b.filename, "en"));
-  if (ordered.length > MAX_FRAMES) {
-    throw new AppError("INVALID_INPUT", `一次最多 ${MAX_FRAMES} 张`);
+  if (ordered.length > MAX_UPLOAD_FRAMES) {
+    throw new AppError("INVALID_INPUT", `一次最多 ${MAX_UPLOAD_FRAMES} 张`);
   }
   const names: string[] = [];
   for (let index = 0; index < ordered.length; index += 1) {
-    const name = `${String(index).padStart(2, "0")}.png`;
+    const name = frameFileName(index);
     await writeFile(path.join(outputDir, name), ordered[index]?.bytes ?? Buffer.alloc(0));
     names.push(name);
   }
@@ -74,7 +84,7 @@ export async function framesFromPngs(files: { filename: string; bytes: Buffer }[
 export async function readNamedFrames(dir: string, names: string[]): Promise<Buffer[]> {
   const buffers: Buffer[] = [];
   for (const name of names) {
-    if (!/^\d{2}\.png$/.test(name)) {
+    if (!FRAME_NAME.test(name)) {
       throw new AppError("INVALID_INPUT", "帧文件名不正确");
     }
     buffers.push(await readFile(path.join(dir, name)));

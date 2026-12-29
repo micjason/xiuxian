@@ -1,3 +1,4 @@
+import { FRAME_NAME, MAX_CLIP_FRAMES } from "../animation/extract.js";
 import { AppError } from "../../shared/errors.js";
 import {
   ACTION_IDS,
@@ -7,7 +8,9 @@ import {
   SFX_PRESETS,
   type ActionId,
   type ActorProfile,
+  type AnchorPoint,
   type BattlePreviewDocument,
+  type BlendMode,
   type ClipCategory,
   type DeliveryType,
   type DuelFighterPreset,
@@ -23,7 +26,6 @@ import {
 
 export const MAX_PREVIEW_CLIPS = 48;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FRAME_NAME = /^\d{2}\.png$/;
 
 export function parseDocument(input: unknown): BattlePreviewDocument {
   const body = asRecord(input);
@@ -90,7 +92,7 @@ function parseClip(input: unknown): PreviewClip {
     throw new AppError("INVALID_INPUT", "素材名称要在 1 到 40 个字");
   }
   if (!Array.isArray(body.frames)) throw new AppError("INVALID_INPUT", "帧列表不正确");
-  if (body.frames.length > 96) throw new AppError("INVALID_INPUT", "一套素材最多 96 帧");
+  if (body.frames.length > MAX_CLIP_FRAMES) throw new AppError("INVALID_INPUT", `一套素材最多 ${MAX_CLIP_FRAMES} 帧`);
   const frames = body.frames.map(parseFrame);
   const frameIds = new Set<string>();
   const names = new Set<string>();
@@ -112,6 +114,7 @@ function parseClip(input: unknown): PreviewClip {
     ...(body.deliveryType !== undefined ? { deliveryType: parseDeliveryType(body.deliveryType) } : {}),
     ...(body.arcHeight !== undefined ? { arcHeight: parseArcHeight(body.arcHeight) } : {}),
     ...(body.flightMs !== undefined ? { flightMs: parseFlightMs(body.flightMs) } : {}),
+    ...parseSkillVisual(body),
   };
 }
 
@@ -144,6 +147,53 @@ function parseArcHeight(input: unknown): number {
     throw new AppError("INVALID_INPUT", "抛物线弧度要在 0 到 400 之间");
   }
   return input;
+}
+
+function parseBlendMode(input: unknown): BlendMode {
+  if (input === "normal" || input === "add") return input;
+  throw new AppError("INVALID_INPUT", "叠加方式只能是普通或发光");
+}
+
+function parseFxSize(input: unknown, label: string): number {
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 20 || input > 600) {
+    throw new AppError("INVALID_INPUT", `${label}要在 20 到 600 之间`);
+  }
+  return input;
+}
+
+function parseRotateFlag(input: unknown): boolean {
+  if (typeof input !== "boolean") throw new AppError("INVALID_INPUT", "朝向运动方向要是开关");
+  return input;
+}
+
+function parseSkillVisual(body: Record<string, unknown>): {
+  projectileSize?: number;
+  impactSize?: number;
+  blendMode?: BlendMode;
+  rotateToDirection?: boolean;
+} {
+  return {
+    ...(body.projectileSize !== undefined ? { projectileSize: parseFxSize(body.projectileSize, "飞出物大小") } : {}),
+    ...(body.impactSize !== undefined ? { impactSize: parseFxSize(body.impactSize, "爆开大小") } : {}),
+    ...(body.blendMode !== undefined ? { blendMode: parseBlendMode(body.blendMode) } : {}),
+    ...(body.rotateToDirection !== undefined ? { rotateToDirection: parseRotateFlag(body.rotateToDirection) } : {}),
+  };
+}
+
+function parseAnchor(input: unknown, label: string): AnchorPoint {
+  const body = asRecord(input);
+  const forward = body.forward;
+  const up = body.up;
+  if (typeof forward !== "number" || !Number.isFinite(forward) || forward < -1.5 || forward > 1.5) {
+    throw new AppError("INVALID_INPUT", `${label}超出范围`);
+  }
+  if (typeof up !== "number" || !Number.isFinite(up) || up < -0.5 || up > 2) {
+    throw new AppError("INVALID_INPUT", `${label}超出范围`);
+  }
+  return {
+    forward: Math.round(forward * 100) / 100,
+    up: Math.round(up * 100) / 100,
+  };
 }
 
 function parseFlightMs(input: unknown): number | null {
@@ -208,7 +258,7 @@ function parseDemoNumber(input: unknown): string {
 }
 
 function parseFrameNumber(input: unknown, label: string): number {
-  if (typeof input !== "number" || !Number.isInteger(input) || input < 1 || input > 96) {
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 1 || input > MAX_CLIP_FRAMES) {
     throw new AppError("INVALID_INPUT", `${label}要是第几帧，从 1 开始`);
   }
   return input;
@@ -281,6 +331,8 @@ function parseActorProfiles(input: unknown, clipIds: Set<string>): Record<string
       scale: item.scale != null ? parseScale(item.scale) : 1,
       offsetX: item.offsetX != null ? parseOffset(item.offsetX, "水平偏移") : 0,
       offsetY: item.offsetY != null ? parseOffset(item.offsetY, "垂直偏移") : 0,
+      ...(item.muzzle !== undefined ? { muzzle: parseAnchor(item.muzzle, "出手点") } : {}),
+      ...(item.hitPoint !== undefined ? { hitPoint: parseAnchor(item.hitPoint, "命中点") } : {}),
     };
   }
   return out;
@@ -309,6 +361,7 @@ function parseSkillProfiles(input: unknown, clipIds: Set<string>): Record<string
       numberOffsetMs: item.numberOffsetMs != null ? parseShift(item.numberOffsetMs, "演示数字早晚") : 0,
       defenderHitOffsetMs: item.defenderHitOffsetMs != null ? parseShift(item.defenderHitOffsetMs, "受击早晚") : 0,
       hitFeel: parseHitFeel(item.hitFeel),
+      ...parseSkillVisual(item),
     };
   }
   return out;

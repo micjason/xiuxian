@@ -3,7 +3,9 @@ import {
   defaultHitFeel,
   type ActorProfile,
   type BattlePreviewDocument,
+  type BlendMode,
   type HitFeelConfig,
+  type PreviewClip,
   type SfxPreset,
   type SkillProfile,
 } from "./strike";
@@ -69,6 +71,8 @@ export function syncActiveActorToProfiles(doc: BattlePreviewDocument, role: "cha
     scale: clip?.scale ?? prev?.scale ?? 1,
     offsetX: clip?.offsetX ?? prev?.offsetX ?? 0,
     offsetY: clip?.offsetY ?? prev?.offsetY ?? 0,
+    ...(prev?.muzzle ? { muzzle: { ...prev.muzzle } } : {}),
+    ...(prev?.hitPoint ? { hitPoint: { ...prev.hitPoint } } : {}),
   };
 }
 
@@ -133,6 +137,7 @@ export function syncActiveSkillToProfiles(doc: BattlePreviewDocument): void {
     numberOffsetMs: doc.numberOffsetMs,
     defenderHitOffsetMs: doc.defenderHitOffsetMs,
     hitFeel: { ...defaultHitFeel(), ...(doc.hitFeel ?? {}) },
+    ...skillVisualFields(clip, prev),
   };
 }
 
@@ -162,6 +167,7 @@ export function switchSkillProfile(
       clip.deliveryType = existing.deliveryType;
       clip.arcHeight = existing.arcHeight;
       clip.flightMs = existing.flightMs;
+      applySkillVisual(clip, existing);
     }
     return;
   }
@@ -185,9 +191,34 @@ export function switchSkillProfile(
     numberOffsetMs: doc.numberOffsetMs,
     defenderHitOffsetMs: doc.defenderHitOffsetMs,
     hitFeel,
+    ...skillVisualFields(clip, undefined),
   };
   if (clip) {
     clip.deliveryType = created.deliveryType;
   }
   doc.skillProfiles[nextKey] = created;
+}
+
+function skillVisualFields(clip: PreviewClip | null, prev: SkillProfile | undefined): Partial<SkillProfile> {
+  const projectileSize = clip?.projectileSize !== undefined ? clip.projectileSize : prev?.projectileSize;
+  const impactSize = clip?.impactSize !== undefined ? clip.impactSize : prev?.impactSize;
+  const blendMode: BlendMode | undefined = clip?.blendMode !== undefined ? clip.blendMode : prev?.blendMode;
+  const rotateToDirection = clip?.rotateToDirection !== undefined ? clip.rotateToDirection : prev?.rotateToDirection;
+  return {
+    ...(projectileSize !== undefined ? { projectileSize } : {}),
+    ...(impactSize !== undefined ? { impactSize } : {}),
+    ...(blendMode !== undefined ? { blendMode } : {}),
+    ...(rotateToDirection !== undefined ? { rotateToDirection } : {}),
+  };
+}
+
+function applySkillVisual(clip: PreviewClip, profile: SkillProfile): void {
+  if (profile.projectileSize !== undefined) clip.projectileSize = profile.projectileSize;
+  else delete clip.projectileSize;
+  if (profile.impactSize !== undefined) clip.impactSize = profile.impactSize;
+  else delete clip.impactSize;
+  if (profile.blendMode !== undefined) clip.blendMode = profile.blendMode;
+  else delete clip.blendMode;
+  if (profile.rotateToDirection !== undefined) clip.rotateToDirection = profile.rotateToDirection;
+  else delete clip.rotateToDirection;
 }

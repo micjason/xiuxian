@@ -3,9 +3,11 @@ import {
   DEFAULT_FRAME_MS,
   defaultHitFeel,
   frameIndexAtTime,
+  resolveSkillVisual,
   visibleActionFrames,
   type ActionId,
   type BattlePreviewDocument,
+  type BlendMode,
   type DeliveryType,
   type HitFeelConfig,
   type PreviewFrame,
@@ -39,6 +41,10 @@ export type DuelActionEvent = {
   skillName: string;
   deliveryType: DeliveryType;
   arcHeight: number;
+  projectileSize: number;
+  impactSize: number;
+  blendMode: BlendMode;
+  rotateToDirection: boolean;
   hitFeel: HitFeelConfig;
   attackStartMs: number;
   attackEndMs: number;
@@ -76,6 +82,9 @@ export type DuelProjectilePose = {
   defenderSide: Side;
   deliveryType: DeliveryType;
   arcHeight: number;
+  projectileSize: number;
+  blendMode: BlendMode;
+  rotateToDirection: boolean;
   progress: number;
 };
 
@@ -84,6 +93,8 @@ export type DuelImpactPose = {
   frameId: string;
   side: Side;
   deliveryType: DeliveryType;
+  impactSize: number;
+  blendMode: BlendMode;
 };
 
 export type DuelNumberPose = {
@@ -127,16 +138,25 @@ function resolveSkillSetup(doc: BattlePreviewDocument, skill: DuelSkillConfig): 
   deliveryType: DeliveryType;
   arcHeight: number;
   flightMs: number | null;
+  projectileSize: number;
+  impactSize: number;
+  blendMode: BlendMode;
+  rotateToDirection: boolean;
   hitFeel: HitFeelConfig;
 } {
   const profile = skill.skillKey ? doc.skillProfiles?.[skill.skillKey] : undefined;
   const skillClipId = profile ? profile.skillClipId : skill.skillClipId;
   const clip = clipById(doc, skillClipId);
+  const visual = resolveSkillVisual(profile, clip);
   return {
     skillClipId,
     deliveryType: profile?.deliveryType ?? clip?.deliveryType ?? "straight",
     arcHeight: profile?.arcHeight ?? clip?.arcHeight ?? 120,
     flightMs: profile ? profile.flightMs : (clip?.flightMs ?? null),
+    projectileSize: visual.projectileSize,
+    impactSize: visual.impactSize,
+    blendMode: visual.blendMode,
+    rotateToDirection: visual.rotateToDirection,
     hitFeel: profile ? { ...defaultHitFeel(), ...profile.hitFeel } : { ...defaultHitFeel(), ...(doc.hitFeel ?? {}) },
   };
 }
@@ -238,6 +258,10 @@ export function simulateDuel(
       skillName: skill.name,
       deliveryType: setup.deliveryType,
       arcHeight: setup.arcHeight,
+      projectileSize: setup.projectileSize,
+      impactSize: setup.impactSize,
+      blendMode: setup.blendMode,
+      rotateToDirection: setup.rotateToDirection,
       hitFeel: setup.hitFeel,
       attackStartMs: startMs,
       attackEndMs,
@@ -394,6 +418,9 @@ export function duelPoseAt(doc: BattlePreviewDocument, timeline: DuelTimeline, t
           defenderSide: ev.defenderSide,
           deliveryType: ev.deliveryType,
           arcHeight: ev.arcHeight,
+          projectileSize: ev.projectileSize,
+          blendMode: ev.blendMode,
+          rotateToDirection: ev.rotateToDirection,
           progress: (t - ev.projectileStartMs) / span,
         });
       }
@@ -409,6 +436,8 @@ export function duelPoseAt(doc: BattlePreviewDocument, timeline: DuelTimeline, t
           frameId,
           side: ev.isHeal ? ev.attackerSide : ev.defenderSide,
           deliveryType: ev.deliveryType,
+          impactSize: ev.impactSize,
+          blendMode: ev.blendMode,
         });
       }
     }

@@ -32,9 +32,15 @@ async function png(): Promise<Buffer> {
     .toBuffer();
 }
 
-function multipart(files: { name: string; bytes: Buffer; type: string }[]): { payload: Buffer; headers: Record<string, string> } {
+function multipart(
+  files: { name: string; bytes: Buffer; type: string }[],
+  fields: { name: string; value: string }[] = [],
+): { payload: Buffer; headers: Record<string, string> } {
   const boundary = "----previewtest";
   const chunks: Buffer[] = [];
+  for (const field of fields) {
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${field.name}"\r\n\r\n${field.value}\r\n`));
+  }
   for (const file of files) {
     chunks.push(
       Buffer.from(
@@ -204,6 +210,276 @@ describe("battle preview draft routes", () => {
       const states = await db.select().from(playerStates);
       expect(states).toHaveLength(1);
       expect(states[0]?.playerId).toBe(player.playerId);
+
+      await app.close();
+    });
+  });
+
+  it("appends a later upload onto the same clip and keeps the frames already there", async () => {
+    await withDb(async (db) => {
+      await createAdmin(db, { username: "preview_admin", password: "admin-secret" });
+      const app = await buildApp(db, () => now);
+      const login = await app.inject({
+        method: "POST",
+        url: "/admin/auth/login",
+        payload: { username: "preview_admin", password: "admin-secret" },
+      });
+      const headers = { authorization: `Bearer ${login.json().token as string}` };
+      const image = await png();
+      const form = multipart([
+        { name: "a.png", bytes: image, type: "image/png" },
+        { name: "b.png", bytes: image, type: "image/png" },
+      ]);
+      const uploaded = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...form.headers },
+        payload: form.payload,
+      });
+      expect(uploaded.statusCode).toBe(200);
+      const clip = uploaded.json().clip as { id: string; name: string; frames: { id: string; name: string; hidden: boolean; durationMs: number; action: null }[] };
+
+      const extra = multipart([{ name: "c.png", bytes: image, type: "image/png" }], [{ name: "clipId", value: clip.id }]);
+      const appended = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...extra.headers },
+        payload: extra.payload,
+      });
+      expect(appended.statusCode).toBe(200);
+      expect(appended.json().clip).toBeUndefined();
+      expect(appended.json().frames).toEqual([expect.objectContaining({ name: "02.png", action: null, durationMs: 83, hidden: false })]);
+      const files = (await readdir(path.join(root, clip.id))).filter((name) => name.endsWith(".png")).sort();
+      expect(files).toEqual(["00.png", "01.png", "02.png"]);
+
+      const doc = emptyDocument();
+      doc.characterClipId = clip.id;
+      doc.opponentClipId = clip.id;
+      const added = appended.json().frames[0] as { id: string; name: string; hidden: boolean; durationMs: number; action: null };
+      doc.clips = [
+        {
+          id: clip.id,
+          name: clip.name,
+          frames: [
+            { ...clip.frames[0]!, action: "idle" },
+            { ...clip.frames[1]!, action: "attack" },
+            added,
+            { id: "33333333-3333-4333-8333-333333333340", name: "100.png", hidden: false, durationMs: 83, action: null },
+          ],
+        },
+      ];
+      await writeFile(path.join(root, clip.id, "100.png"), image);
+      const saved = await app.inject({
+        method: "PUT",
+        url: "/admin/battle-preview/draft",
+        headers,
+        payload: doc,
+      });
+      expect(saved.statusCode).toBe(200);
+      const frames = saved.json().draft.clips[0].frames as { name: string; action: string | null }[];
+      expect(frames.map((frame) => frame.name)).toEqual(["00.png", "01.png", "02.png", "100.png"]);
+      expect(frames.map((frame) => frame.action)).toEqual(["idle", "attack", null, null]);
+      const picture = await app.inject({ method: "GET", url: `/admin/battle-preview/clips/${clip.id}/frames/100.png`, headers });
+      expect(picture.statusCode).toBe(200);
+
+      const missing = multipart([{ name: "d.png", bytes: image, type: "image/png" }], [
+        { name: "clipId", value: "55555555-5555-4555-8555-555555555555" },
+      ]);
+      const lost = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...missing.headers },
+        payload: missing.payload,
+      });
+      expect(lost.statusCode).toBe(404);
+
+      await app.close();
+    });
+  });
+
+  it("replaces the frames already in a clip when asked to overwrite", async () => {
+    await withDb(async (db) => {
+      await createAdmin(db, { username: "preview_admin", password: "admin-secret" });
+      const app = await buildApp(db, () => now);
+      const login = await app.inject({
+        method: "POST",
+        url: "/admin/auth/login",
+        payload: { username: "preview_admin", password: "admin-secret" },
+      });
+      const headers = { authorization: `Bearer ${login.json().token as string}` };
+      const image = await png();
+      const form = multipart([
+        { name: "a.png", bytes: image, type: "image/png" },
+        { name: "b.png", bytes: image, type: "image/png" },
+      ]);
+      const uploaded = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...form.headers },
+        payload: form.payload,
+      });
+      const clip = uploaded.json().clip as { id: string };
+      const replacement = multipart([{ name: "c.png", bytes: image, type: "image/png" }], [
+        { name: "clipId", value: clip.id },
+        { name: "mode", value: "replace" },
+      ]);
+      const replaced = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...replacement.headers },
+        payload: replacement.payload,
+      });
+      expect(replaced.statusCode).toBe(200);
+      expect(replaced.json().clip).toBeUndefined();
+      expect(replaced.json().frames).toEqual([expect.objectContaining({ name: "00.png", action: null, durationMs: 83 })]);
+      const files = (await readdir(path.join(root, clip.id))).filter((name) => name.endsWith(".png")).sort();
+      expect(files).toEqual(["00.png"]);
+
+      await app.close();
+    });
+  });
+
+  it("removes frame files the saved draft no longer uses", async () => {
+    await withDb(async (db) => {
+      await createAdmin(db, { username: "preview_admin", password: "admin-secret" });
+      const app = await buildApp(db, () => now);
+      const login = await app.inject({
+        method: "POST",
+        url: "/admin/auth/login",
+        payload: { username: "preview_admin", password: "admin-secret" },
+      });
+      const headers = { authorization: `Bearer ${login.json().token as string}` };
+      const image = await png();
+      const form = multipart([
+        { name: "a.png", bytes: image, type: "image/png" },
+        { name: "b.png", bytes: image, type: "image/png" },
+      ]);
+      const uploaded = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...form.headers },
+        payload: form.payload,
+      });
+      const clip = uploaded.json().clip as { id: string; name: string; frames: { id: string; name: string; hidden: boolean; durationMs: number; action: null }[] };
+      const doc = emptyDocument();
+      doc.characterClipId = clip.id;
+      doc.opponentClipId = clip.id;
+      doc.clips = [{ id: clip.id, name: clip.name, frames: [clip.frames[0]!] }];
+      const saved = await app.inject({
+        method: "PUT",
+        url: "/admin/battle-preview/draft",
+        headers,
+        payload: doc,
+      });
+      expect(saved.statusCode).toBe(200);
+      const files = (await readdir(path.join(root, clip.id))).filter((name) => name.endsWith(".png")).sort();
+      expect(files).toEqual(["00.png"]);
+      await app.close();
+    });
+  });
+
+  it("saves blend mode and anchor fields, and rejects illegal values", async () => {
+    await withDb(async (db) => {
+      await createAdmin(db, { username: "preview_admin", password: "admin-secret" });
+      const app = await buildApp(db, () => now);
+      const login = await app.inject({
+        method: "POST",
+        url: "/admin/auth/login",
+        payload: { username: "preview_admin", password: "admin-secret" },
+      });
+      const headers = { authorization: `Bearer ${login.json().token as string}` };
+      const image = await png();
+      const form = multipart([{ name: "a.png", bytes: image, type: "image/png" }]);
+      const uploaded = await app.inject({
+        method: "POST",
+        url: "/admin/battle-preview/clips",
+        headers: { ...headers, ...form.headers },
+        payload: form.payload,
+      });
+      const clip = uploaded.json().clip as { id: string; name: string; frames: { id: string; name: string; hidden: boolean; durationMs: number; action: null }[] };
+      const doc = emptyDocument();
+      doc.characterClipId = clip.id;
+      doc.opponentClipId = clip.id;
+      doc.skillClipId = clip.id;
+      doc.clips = [{
+        id: clip.id,
+        name: clip.name,
+        frames: [clip.frames[0]!],
+        blendMode: "add",
+        projectileSize: 200,
+        impactSize: 220,
+        rotateToDirection: true,
+      }];
+      doc.actorProfiles = {
+        "player:default": {
+          entityKey: "player:default",
+          clipId: clip.id,
+          facing: "right",
+          scale: 1,
+          offsetX: 0,
+          offsetY: 0,
+          muzzle: { forward: 0.4, up: 0.8 },
+          hitPoint: { forward: 0, up: 1 },
+        },
+      };
+      doc.skillProfiles = {
+        "skill:test": {
+          skillKey: "skill:test",
+          skillClipId: clip.id,
+          deliveryType: "straight",
+          arcHeight: 120,
+          flightMs: null,
+          projectileFrame: 1,
+          projectileShiftMs: 0,
+          hitMode: "attackFrame",
+          hitFrame: 1,
+          hitShiftMs: 0,
+          impactOffsetMs: 0,
+          numberOffsetMs: 0,
+          defenderHitOffsetMs: 0,
+          hitFeel: {
+            hitstopMs: 0,
+            shakeIntensity: 0,
+            shakeDurationMs: 180,
+            hitFlash: true,
+            castSfx: "none",
+            hitSfx: "none",
+          },
+          blendMode: "add",
+          projectileSize: 200,
+          impactSize: 220,
+          rotateToDirection: true,
+        },
+      };
+      const saved = await app.inject({
+        method: "PUT",
+        url: "/admin/battle-preview/draft",
+        headers,
+        payload: doc,
+      });
+      expect(saved.statusCode).toBe(200);
+      const draft = saved.json().draft;
+      expect(draft.clips[0].blendMode).toBe("add");
+      expect(draft.clips[0].projectileSize).toBe(200);
+      expect(draft.clips[0].rotateToDirection).toBe(true);
+      expect(draft.skillProfiles["skill:test"].blendMode).toBe("add");
+      expect(draft.skillProfiles["skill:test"].impactSize).toBe(220);
+      expect(draft.actorProfiles["player:default"].muzzle).toEqual({ forward: 0.4, up: 0.8 });
+      expect(draft.actorProfiles["player:default"].hitPoint).toEqual({ forward: 0, up: 1 });
+
+      const illegal = structuredClone(doc);
+      illegal.clips[0]!.blendMode = "screen";
+      const rejected = await app.inject({
+        method: "PUT",
+        url: "/admin/battle-preview/draft",
+        headers,
+        payload: illegal,
+      });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json().error.message).toContain("叠加方式");
+      const kept = await app.inject({ method: "GET", url: "/admin/battle-preview/draft", headers });
+      expect(kept.json().draft.clips[0].blendMode).toBe("add");
+      expect(kept.json().draft.skillProfiles["skill:test"].blendMode).toBe("add");
 
       await app.close();
     });

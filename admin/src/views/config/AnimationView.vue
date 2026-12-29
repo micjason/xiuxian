@@ -35,12 +35,17 @@
 
     <template v-else-if="loaded">
       <div v-show="mode === 'organize'" class="workspace">
-        <aside v-show="mode === 'organize'" class="col">
-          <el-button type="primary" class="wide" :disabled="uploadPhase === 'running'" data-testid="upload-open" @click="openUpload">上传素材</el-button>
+        <aside v-show="mode === 'organize'" class="col library">
+          <el-radio-group v-model="libraryTab" class="library-tabs" size="small">
+            <el-radio-button value="character">角色</el-radio-button>
+            <el-radio-button value="skill">技能</el-radio-button>
+            <el-radio-button value="boss">BOSS</el-radio-button>
+          </el-radio-group>
+          <div class="library-scroll">
           <h2>素材列表</h2>
-          <p v-if="doc.clips.length === 0" class="hint">还没有画面。</p>
+          <p v-if="visibleClips.length === 0" class="hint">这个分类还没有素材。</p>
           <div
-            v-for="clip in doc.clips"
+            v-for="clip in visibleClips"
             :key="clip.id"
             class="clip-row"
             :class="{ on: clip.id === selectedClipId }"
@@ -64,10 +69,10 @@
               </span>
             </div>
             <div class="clip-meta-row" @click.stop>
-              <el-select :model-value="clipCategoryOf(clip)" size="small" style="width: 82px" @change="setClipCategory(clip, $event)">
-                <el-option value="character" label="人物" />
-                <el-option value="boss" label="Boss" />
+              <el-select :model-value="clipCategoryOf(clip)" size="small" style="width: 96px" @change="setClipCategory(clip, $event)">
+                <el-option value="character" label="角色" />
                 <el-option value="skill" label="技能" />
+                <el-option value="boss" label="BOSS" />
               </el-select>
               <el-select :model-value="clip.facing ?? 'right'" size="small" style="width: 84px" @change="setClipFacing(clip, $event)">
                 <el-option value="right" label="原图朝右" />
@@ -89,9 +94,11 @@
             <span>{{ actionLabel[action] }}</span>
             <em>{{ actionCount(action) }}</em>
           </button>
+          </div>
         </aside>
 
         <section class="col-main">
+          <el-button type="primary" class="upload-anchor" :disabled="uploadPhase === 'running'" data-testid="upload-open" @click="openUpload">上传素材</el-button>
           <div class="panel-title">
             <strong>画面检查（不是游戏屏幕）</strong>
             <div class="panel-tools">
@@ -101,6 +108,7 @@
                 <el-radio-button value="dark">深色</el-radio-button>
               </el-radio-group>
               <el-switch v-model="onion" :disabled="visibleCount < 2" active-text="洋葱皮" />
+              <el-switch v-model="addPreview" :disabled="!selectedClip || clipCategoryOf(selectedClip) !== 'skill'" active-text="叠加预览" data-testid="add-preview" />
             </div>
           </div>
           <div v-if="!selectedClip" class="empty">
@@ -113,28 +121,42 @@
           </template>
         </section>
 
-        <aside class="col">
+        <aside class="col frame-inspector">
           <h2>所选帧</h2>
           <p class="hint">{{ selectionText }}</p>
-          <label class="field">所属动作</label>
-          <el-select :model-value="selectionAction" :disabled="selectionCount === 0" @change="assignChoice">
-            <el-option value="" label="未分配" />
-            <el-option v-for="action in actionIds" :key="action" :value="action" :label="actionLabel[action]" />
-          </el-select>
-          <div class="quick">
-            <el-button size="small" :disabled="selectionCount === 0" @click="assign('idle')">设为待机</el-button>
-            <el-button size="small" :disabled="selectionCount === 0" @click="assign('attack')">设为出招</el-button>
-            <el-button size="small" :disabled="selectionCount === 0" @click="assign('hit')">设为受击</el-button>
+          <div class="inspector-block">
+            <label class="field">所属动作</label>
+            <el-select :model-value="selectionAction" :disabled="selectionCount === 0" @change="assignChoice">
+              <el-option value="" label="未分配" />
+              <el-option v-for="action in actionIds" :key="action" :value="action" :label="actionLabel[action]" />
+            </el-select>
+            <div class="quick">
+              <el-button size="small" :disabled="selectionCount === 0" @click="assign('idle')">设为待机</el-button>
+              <el-button size="small" :disabled="selectionCount === 0" @click="assign('attack')">设为出招</el-button>
+              <el-button size="small" :disabled="selectionCount === 0" @click="assign('hit')">设为受击</el-button>
+            </div>
+            <el-button size="small" :disabled="selectionCount === 0" @click="assign(null)">取消分配</el-button>
           </div>
-          <el-button size="small" :disabled="selectionCount === 0" @click="assign(null)">取消分配</el-button>
-          <label class="field">帧时长</label>
-          <div class="duration">
-            <el-input-number :model-value="selectionDuration" :min="30" :max="400" :step="1" :disabled="selectionCount === 0" @change="setDuration" />
-            <span>毫秒</span>
+          <div class="inspector-block">
+            <label class="field">帧时长</label>
+            <div class="duration">
+              <el-input-number :model-value="selectionDuration" :min="30" :max="400" :step="1" :disabled="selectionCount === 0" @change="setDuration" />
+              <span>毫秒</span>
+            </div>
+            <p class="hint">时长和动作都会作用到当前选中的全部帧。范围 30 到 400。新抽出的帧是 83。</p>
           </div>
-          <p class="hint">时长和动作都会作用到当前选中的全部帧。范围 30 到 400。新抽出的帧是 83。</p>
-          <el-switch :model-value="selectionHidden" :disabled="selectionCount === 0" :active-text="selectionCount > 1 ? `隐藏所选 ${selectionCount} 帧` : '隐藏此帧'" @change="setHidden" />
-          <p class="hint">隐藏后播放会跳过，帧还留在胶片上。</p>
+          <div class="inspector-block">
+            <el-switch :model-value="selectionHidden" :disabled="selectionCount === 0" :active-text="selectionCount > 1 ? `隐藏所选 ${selectionCount} 帧` : '隐藏此帧'" @change="setHidden" />
+            <p class="hint">隐藏后播放会跳过，帧还留在胶片上。</p>
+            <el-button type="danger" plain size="small" :disabled="selectionCount === 0" @click="deleteSelectedFrames">删除所选帧</el-button>
+            <p class="hint">从这套胶片里拿掉。保存草稿前可以撤销。</p>
+          </div>
+          <div class="timing">
+            <p v-if="selectionCount === 0">当前没有选中帧。</p>
+            <p v-else>{{ selectionSpanText }}播放需要 {{ formatPlayTime(selectionPlayMs) }}。</p>
+            <p v-if="selectedClip">整套素材共 {{ selectedClip.frames.length }} 帧，播放需要 {{ formatPlayTime(clipPlayMs) }}。</p>
+            <p v-else>还没有整套素材。</p>
+          </div>
         </aside>
       </div>
 
@@ -145,7 +167,17 @@
         </div>
         <div v-else class="stage-center">
           <div class="phone" :class="{ bare: !showPhone }">
-            <canvas ref="stageCanvas" width="1080" height="2340" data-testid="stage-canvas"></canvas>
+            <canvas
+              ref="stageCanvas"
+              width="1080"
+              height="2340"
+              data-testid="stage-canvas"
+              :style="editAnchors && previewTab === 'strike' ? { cursor: 'crosshair' } : undefined"
+              @pointerdown="onStagePointerDown"
+              @pointermove="onStagePointerMove"
+              @pointerup="onStagePointerUp"
+              @pointercancel="onStagePointerUp"
+            ></canvas>
           </div>
         </div>
         <aside class="preview-side">
@@ -171,6 +203,7 @@
             <el-switch v-model="showPhone" active-text="手机框" />
             <el-switch v-model="showMockUi" active-text="模拟界面" />
             <el-switch v-if="previewTab === 'strike'" v-model="showMarks" active-text="标记" />
+            <el-switch v-if="previewTab === 'strike'" v-model="editAnchors" active-text="编辑锚点" data-testid="edit-anchors" />
           </div>
 
           <template v-if="previewTab === 'strike'">
@@ -224,21 +257,68 @@
               </div>
             </div>
             <div v-if="selectedCharacterClip || selectedOpponentClip" class="transform-box">
-              <p class="hint">体型大小与站位微调（站在右边会自动转身朝左）</p>
-              <div v-if="selectedCharacterClip" class="transform-row">
-                <span>人物</span>
-                <el-input-number :model-value="selectedCharacterClip.scale ?? 1" :min="0.3" :max="3" :step="0.1" size="small" @change="setClipScale(selectedCharacterClip, $event)" />
-                <el-input-number :model-value="selectedCharacterClip.offsetX ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedCharacterClip, 'x', $event)" />
-                <el-input-number :model-value="selectedCharacterClip.offsetY ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedCharacterClip, 'y', $event)" />
-                <el-button size="small" @click="toggleClipFacing(selectedCharacterClip)">{{ (selectedCharacterClip.facing ?? 'right') === 'right' ? '朝右' : '朝左' }}</el-button>
+              <p class="hint">体型大小与站位。站在右边会自动转身朝左。</p>
+              <div class="tune-grid body-tune">
+                <span></span>
+                <span class="tune-h">大小</span>
+                <span class="tune-h">左右</span>
+                <span class="tune-h">上下</span>
+                <span class="tune-h">朝向</span>
+                <template v-if="selectedCharacterClip">
+                  <span>人物</span>
+                  <el-input-number :model-value="selectedCharacterClip.scale ?? 1" :min="0.3" :max="3" :step="0.1" size="small" @change="setClipScale(selectedCharacterClip, $event)" />
+                  <el-input-number :model-value="selectedCharacterClip.offsetX ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedCharacterClip, 'x', $event)" />
+                  <el-input-number :model-value="selectedCharacterClip.offsetY ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedCharacterClip, 'y', $event)" />
+                  <el-button size="small" @click="toggleClipFacing(selectedCharacterClip)">{{ (selectedCharacterClip.facing ?? 'right') === 'right' ? '朝右' : '朝左' }}</el-button>
+                </template>
+                <template v-if="selectedOpponentClip && selectedOpponentClip.id !== selectedCharacterClip?.id">
+                  <span>对手</span>
+                  <el-input-number :model-value="selectedOpponentClip.scale ?? 1" :min="0.3" :max="3" :step="0.1" size="small" @change="setClipScale(selectedOpponentClip, $event)" />
+                  <el-input-number :model-value="selectedOpponentClip.offsetX ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedOpponentClip, 'x', $event)" />
+                  <el-input-number :model-value="selectedOpponentClip.offsetY ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedOpponentClip, 'y', $event)" />
+                  <el-button size="small" @click="toggleClipFacing(selectedOpponentClip)">{{ (selectedOpponentClip.facing ?? 'right') === 'right' ? '朝右' : '朝左' }}</el-button>
+                </template>
               </div>
-              <div v-if="selectedOpponentClip && selectedOpponentClip.id !== selectedCharacterClip?.id" class="transform-row">
-                <span>对手</span>
-                <el-input-number :model-value="selectedOpponentClip.scale ?? 1" :min="0.3" :max="3" :step="0.1" size="small" @change="setClipScale(selectedOpponentClip, $event)" />
-                <el-input-number :model-value="selectedOpponentClip.offsetX ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedOpponentClip, 'x', $event)" />
-                <el-input-number :model-value="selectedOpponentClip.offsetY ?? 0" :min="-400" :max="400" :step="10" size="small" @change="setClipOffset(selectedOpponentClip, 'y', $event)" />
-                <el-button size="small" @click="toggleClipFacing(selectedOpponentClip)">{{ (selectedOpponentClip.facing ?? 'right') === 'right' ? '朝右' : '朝左' }}</el-button>
+            </div>
+            <div v-if="selectedCharacterClip || selectedOpponentClip" class="transform-box">
+              <p class="hint">出手点：这一招从身上哪个地方飞出去。想从剑尖飞出，就把点挪到剑尖。</p>
+              <p class="hint">命中点：打在对方身上的地方，爆开也在这里。可以选胸口、头顶或脚下。</p>
+              <p class="hint">前、上按身高算。朝对手的方向是前，往头上是上。都不改的话，还是从原来的位置飞出，打在胸口。</p>
+              <div class="tune-grid anchor-tune">
+                <span></span>
+                <span class="tune-h">部位</span>
+                <span class="tune-h">前</span>
+                <span class="tune-h">上</span>
+                <template v-if="selectedCharacterClip">
+                  <span>人物出手</span>
+                  <span></span>
+                  <el-input-number :model-value="anchorPercent('character', 'muzzle', 'forward')" :min="-150" :max="150" :step="1" size="small" @change="setAnchorPercent('character', 'muzzle', 'forward', $event)" />
+                  <el-input-number :model-value="anchorPercent('character', 'muzzle', 'up')" :min="-50" :max="200" :step="1" size="small" @change="setAnchorPercent('character', 'muzzle', 'up', $event)" />
+                  <span>人物命中</span>
+                  <el-select :model-value="hitPreset('character')" placeholder="手改" size="small" @change="applyHitPreset('character', $event)">
+                    <el-option value="chest" label="胸口" />
+                    <el-option value="head" label="头顶" />
+                    <el-option value="feet" label="脚下" />
+                  </el-select>
+                  <el-input-number :model-value="anchorPercent('character', 'hitPoint', 'forward')" :min="-150" :max="150" :step="1" size="small" @change="setAnchorPercent('character', 'hitPoint', 'forward', $event)" />
+                  <el-input-number :model-value="anchorPercent('character', 'hitPoint', 'up')" :min="-50" :max="200" :step="1" size="small" @change="setAnchorPercent('character', 'hitPoint', 'up', $event)" />
+                </template>
+                <template v-if="selectedOpponentClip">
+                  <span>对手出手</span>
+                  <span></span>
+                  <el-input-number :model-value="anchorPercent('opponent', 'muzzle', 'forward')" :min="-150" :max="150" :step="1" size="small" @change="setAnchorPercent('opponent', 'muzzle', 'forward', $event)" />
+                  <el-input-number :model-value="anchorPercent('opponent', 'muzzle', 'up')" :min="-50" :max="200" :step="1" size="small" @change="setAnchorPercent('opponent', 'muzzle', 'up', $event)" />
+                  <span>对手命中</span>
+                  <el-select :model-value="hitPreset('opponent')" placeholder="手改" size="small" @change="applyHitPreset('opponent', $event)">
+                    <el-option value="chest" label="胸口" />
+                    <el-option value="head" label="头顶" />
+                    <el-option value="feet" label="脚下" />
+                  </el-select>
+                  <el-input-number :model-value="anchorPercent('opponent', 'hitPoint', 'forward')" :min="-150" :max="150" :step="1" size="small" @change="setAnchorPercent('opponent', 'hitPoint', 'forward', $event)" />
+                  <el-input-number :model-value="anchorPercent('opponent', 'hitPoint', 'up')" :min="-50" :max="200" :step="1" size="small" @change="setAnchorPercent('opponent', 'hitPoint', 'up', $event)" />
+                </template>
               </div>
+              <el-button class="tune-reset" size="small" @click="resetAnchors">恢复默认</el-button>
             </div>
             <div>
               <p class="hint">技能特效与投放方式</p>
@@ -257,6 +337,16 @@
                   <span>飞行毫秒</span>
                   <el-input-number :model-value="selectedSkillClip.flightMs ?? 330" :min="80" :max="3000" :step="30" size="small" @change="setSkillFlightMs(selectedSkillClip, $event)" />
                 </div>
+                <div class="duration">
+                  <span>飞出物大小</span>
+                  <el-input-number :model-value="selectedSkillClip.projectileSize ?? 140" :min="20" :max="600" :step="10" size="small" @change="setSkillSize(selectedSkillClip, 'projectileSize', $event)" />
+                </div>
+                <div class="duration">
+                  <span>爆开大小</span>
+                  <el-input-number :model-value="selectedSkillClip.impactSize ?? 180" :min="20" :max="600" :step="10" size="small" @change="setSkillSize(selectedSkillClip, 'impactSize', $event)" />
+                </div>
+                <el-switch :model-value="selectedSkillClip.blendMode === 'add'" active-text="叠加发光" data-testid="blend-add" @change="setSkillBlend(selectedSkillClip, Boolean($event))" />
+                <el-switch :model-value="selectedSkillClip.rotateToDirection === true" active-text="朝向运动方向" data-testid="rotate-fx" @change="setSkillRotate(selectedSkillClip, Boolean($event))" />
               </div>
             </div>
 
@@ -335,7 +425,7 @@
               <template v-if="selectedEvent === 'projectile' || selectedEvent === 'hit'">
                 <div class="duration">
                   <span>对齐到出招第</span>
-                  <el-input-number :model-value="alignFrame" :min="1" :max="96" :step="1" @change="setAlignFrame" />
+                  <el-input-number :model-value="alignFrame" :min="1" :max="MAX_CLIP_FRAMES" :step="1" @change="setAlignFrame" />
                   <span>帧</span>
                 </div>
                 <el-button v-if="selectedEvent === 'hit'" size="small" @click="toggleHitMode">
@@ -496,7 +586,8 @@
       <footer v-show="mode === 'organize'" class="dock">
         <div class="transport">
           <el-button :disabled="atStart" @click="step(-1)">上一帧</el-button>
-          <el-button type="primary" :disabled="playable.length === 0" @click="playing = !playing">{{ playing ? "暂停" : "播放" }}</el-button>
+          <el-button type="primary" :disabled="playable.length === 0" @click="togglePlay">{{ playing ? "暂停" : "播放" }}</el-button>
+          <el-button :disabled="selectionCount === 0" @click="playSelection">播放选中</el-button>
           <el-button :disabled="atEnd" @click="step(1)">下一帧</el-button>
           <el-slider v-model="slider" class="slider" :min="0" :max="sliderMax" :show-tooltip="false" :disabled="playable.length === 0" @input="onSlide" />
           <el-switch v-model="loop" active-text="循环" />
@@ -514,7 +605,7 @@
           <el-button size="small" :disabled="selectionCount === 0" @click="setHidden(true)">隐藏所选</el-button>
           <el-button size="small" :disabled="selectionCount === 0" @click="setHidden(false)">显示所选</el-button>
         </div>
-        <div v-if="selectedClip" class="film">
+        <div v-if="selectedClip" ref="filmStrip" class="film">
           <button
             v-for="(frame, index) in selectedClip.frames"
             :key="frame.id"
@@ -539,7 +630,12 @@
       <input ref="fileInput" class="file" type="file" accept="image/png,video/mp4,video/webm,video/quicktime,.png,.mp4,.webm,.mov" multiple @change="onPick" />
       <template v-if="uploadPhase === 'pick'">
         <el-button @click="fileInput?.click()">选择文件</el-button>
-        <p class="hint">视频不超过 8 秒，或一组 PNG。一次不要又传视频又传图片。</p>
+        <el-radio-group v-if="selectedClip" v-model="uploadMode" class="upload-mode">
+          <el-radio value="append">追加</el-radio>
+          <el-radio value="replace">覆盖现有</el-radio>
+        </el-radio-group>
+        <p v-else class="hint">还没有选中的素材，这次会新建一套。</p>
+        <p class="hint">视频不超过 12 秒，或一组 PNG。一次不要又传视频又传图片。追加接在后面；覆盖现有会换掉这一套的帧和动作标注。</p>
         <p v-if="uploadFiles.length">已选 {{ uploadFiles.length }} 个：{{ uploadNames }}</p>
       </template>
       <template v-else-if="uploadPhase === 'running'">
@@ -581,20 +677,28 @@ import {
   DELIVERY_TYPE_LABEL,
   SFX_PRESET_LABEL,
   alignLabel,
+  anchorStagePoint,
   bands,
   clipById,
   defaultHitFeel,
   emptyDocument,
   moveEvent,
   poseAt,
+  projectileAngle,
   projectilePoint,
   projectileProgress,
+  resolveHitPoint,
+  resolveMuzzle,
+  resolveSkillVisual,
   resolveStrike,
   shouldMirrorClip,
   visibleActionFrames,
   type ActionId,
+  type ActorProfile,
+  type AnchorPoint,
   type BandBlock,
   type BattlePreviewDocument,
+  type BlendMode,
   type ClipCategory,
   type DeliveryType,
   type HitFeelConfig,
@@ -643,12 +747,19 @@ const saving = ref(false);
 const publishing = ref(false);
 const saveError = ref("");
 const selectedClipId = ref("");
+const libraryTab = ref<ClipCategory>("character");
 const selectedFrameIds = ref<string[]>([]);
 const anchorIndex = ref<number | null>(null);
 const loopAction = ref<ActionId | null>(null);
 const loop = ref(false);
+const selectionPlayback = ref(false);
+const selectionCursor = ref(0);
+const selectionPlaylist = ref<PreviewFrame[]>([]);
+const filmStrip = ref<HTMLElement | null>(null);
 const playing = ref(false);
 const onion = ref(false);
+const addPreview = ref(false);
+const editAnchors = ref(false);
 const slider = ref(0);
 const pinnedHiddenId = ref<string | null>(null);
 const showPhone = ref(true);
@@ -657,8 +768,10 @@ const strikePlaying = ref(false);
 const strikeLoop = ref(true);
 const playhead = ref(0);
 const selectedEvent = ref<StrikeEventId>("hit");
+const MAX_CLIP_FRAMES = 900;
 const uploadOpen = ref(false);
 const uploadPhase = ref<"pick" | "running" | "failed">("pick");
+const uploadMode = ref<"append" | "replace">("append");
 const uploadFiles = ref<File[]>([]);
 const uploadStep = ref("上传");
 const uploadPercent = ref(0);
@@ -767,6 +880,7 @@ const banner = computed(() => {
   return mode.value === "preview" ? `${base}演示数字只看位置和出现时机，不是真实伤害。` : `${base}隐藏不会删掉这一帧，还可以再显示。`;
 });
 const selectedClip = computed(() => doc.value.clips.find((clip) => clip.id === selectedClipId.value) ?? null);
+const visibleClips = computed(() => doc.value.clips.filter((clip) => clipCategoryOf(clip) === libraryTab.value));
 const selectedCharacterClip = computed(() => clipById(doc.value, doc.value.characterClipId));
 const selectedOpponentClip = computed(() => clipById(doc.value, doc.value.opponentClipId));
 const selectedSkillClip = computed(() => clipById(doc.value, doc.value.skillClipId));
@@ -806,9 +920,19 @@ const playable = computed(() => {
     .filter((item) => !item.frame.hidden && (loopAction.value == null || item.frame.action === loopAction.value));
 });
 const sliderMax = computed(() => Math.max(0, playable.value.length - 1));
+const selectionSequence = computed(() => {
+  const clip = selectedClip.value;
+  if (!clip) return [] as PreviewFrame[];
+  const ids = new Set(selectedFrameIds.value);
+  return clip.frames.filter((frame) => ids.has(frame.id));
+});
 const shownFrame = computed(() => {
   const clip = selectedClip.value;
   if (!clip) return null;
+  if (selectionPlayback.value && selectionPlaylist.value.length > 0) {
+    const frames = selectionPlaylist.value;
+    return frames[Math.min(selectionCursor.value, frames.length - 1)] ?? null;
+  }
   if (pinnedHiddenId.value) return clip.frames.find((frame) => frame.id === pinnedHiddenId.value) ?? null;
   return playable.value[Math.min(slider.value, sliderMax.value)]?.frame ?? null;
 });
@@ -819,11 +943,21 @@ const shownPosition = computed(() => {
   return clip.frames.findIndex((item) => item.id === frame.id) + 1;
 });
 const visibleCount = computed(() => selectedClip.value?.frames.filter((frame) => !frame.hidden).length ?? 0);
-const atStart = computed(() => playable.value.length === 0 || slider.value <= 0);
-const atEnd = computed(() => playable.value.length === 0 || slider.value >= playable.value.length - 1);
+const shownClipIndex = computed(() => {
+  const clip = selectedClip.value;
+  const frame = shownFrame.value;
+  if (!clip || !frame) return -1;
+  return clip.frames.findIndex((item) => item.id === frame.id);
+});
+const atStart = computed(() => shownClipIndex.value <= 0);
+const atEnd = computed(() => {
+  const total = selectedClip.value?.frames.length ?? 0;
+  return total === 0 || shownClipIndex.value < 0 || shownClipIndex.value >= total - 1;
+});
 const organizeStatus = computed(() => {
   if (!selectedClip.value) return "还没有画面";
   if (!shownFrame.value) return "还没有可播放的帧";
+  if (selectionPlayback.value) return `选中的 ${selectionPlaylist.value.length} 帧 · 第 ${shownPosition.value} 帧`;
   const loopText = loopAction.value ? `正在循环预览「${ACTION_LABEL[loopAction.value]}」` : "整条胶片";
   return `${loopText} · 第 ${shownPosition.value} 帧`;
 });
@@ -895,6 +1029,9 @@ function selectClip(id: string): void {
   pinnedHiddenId.value = null;
   loopAction.value = null;
   loop.value = false;
+  selectionPlayback.value = false;
+  selectionCursor.value = 0;
+  selectionPlaylist.value = [];
   slider.value = 0;
   playing.value = false;
 }
@@ -959,6 +1096,26 @@ const selectionDuration = computed(() => {
   return frames.every((frame) => frame.durationMs === first) ? first : first;
 });
 const selectionHidden = computed(() => selectedFrames.value.length > 0 && selectedFrames.value.every((frame) => frame.hidden));
+const selectionPlayMs = computed(() => selectedFrames.value.reduce((sum, frame) => sum + frame.durationMs, 0));
+const clipPlayMs = computed(() => selectedClip.value?.frames.reduce((sum, frame) => sum + frame.durationMs, 0) ?? 0);
+const selectionSpanText = computed(() => {
+  const clip = selectedClip.value;
+  if (!clip || selectedFrameIds.value.length === 0) return "";
+  const picked = new Set(selectedFrameIds.value);
+  const indexes = clip.frames.flatMap((frame, index) => (picked.has(frame.id) ? [index + 1] : []));
+  const first = indexes[0];
+  const last = indexes[indexes.length - 1];
+  if (first == null || last == null) return "";
+  if (last - first + 1 === indexes.length) {
+    const where = first === last ? `第 ${first} 帧` : `第 ${first} 到 ${last} 帧`;
+    return `${where}，共 ${indexes.length} 帧，`;
+  }
+  return `选中的 ${indexes.length} 帧，`;
+});
+
+function formatPlayTime(ms: number): string {
+  return `${(ms / 1000).toFixed(2)} 秒（${ms} 毫秒）`;
+}
 
 function selectAll(): void {
   selectedFrameIds.value = selectedClip.value?.frames.map((frame) => frame.id) ?? [];
@@ -1001,6 +1158,19 @@ function commitRename(clip: PreviewClip): void {
 function setClipCategory(clip: PreviewClip, category: ClipCategory): void {
   pushUndo();
   clip.category = category;
+  if (clip.id === selectedClipId.value && category !== libraryTab.value) keepTabSelection();
+}
+
+function keepTabSelection(): void {
+  if (visibleClips.value.some((clip) => clip.id === selectedClipId.value)) return;
+  const next = visibleClips.value[0];
+  if (next) selectClip(next.id);
+  else {
+    selectedClipId.value = "";
+    selectedFrameIds.value = [];
+    playing.value = false;
+    selectionPlayback.value = false;
+  }
 }
 
 function setClipFacing(clip: PreviewClip, facing: Side): void {
@@ -1049,6 +1219,111 @@ function setSkillFlightMs(clip: PreviewClip, value: number | undefined): void {
   if (value == null) return;
   clip.flightMs = Math.min(3000, Math.max(80, Math.round(value)));
   syncActiveSkillToProfiles(doc.value);
+}
+
+function setSkillSize(clip: PreviewClip, field: "projectileSize" | "impactSize", value: number | undefined): void {
+  if (value == null) return;
+  clip[field] = Math.min(600, Math.max(20, Math.round(value)));
+  syncActiveSkillToProfiles(doc.value);
+}
+
+function setSkillBlend(clip: PreviewClip, on: boolean): void {
+  clip.blendMode = on ? "add" : "normal";
+  syncActiveSkillToProfiles(doc.value);
+}
+
+function setSkillRotate(clip: PreviewClip, on: boolean): void {
+  clip.rotateToDirection = on;
+  syncActiveSkillToProfiles(doc.value);
+}
+
+type ActorRole = "character" | "opponent";
+type AnchorKind = "muzzle" | "hitPoint";
+
+const HIT_PRESETS: Record<string, AnchorPoint> = {
+  chest: { forward: -0.15, up: 0.5 },
+  head: { forward: 0, up: 1 },
+  feet: { forward: 0, up: 0 },
+};
+
+function actorKey(role: ActorRole): string | null {
+  if (role === "character") return doc.value.activeCharacterKey ?? null;
+  return doc.value.activeOpponentKey ?? null;
+}
+
+function storedActorProfile(role: ActorRole): ActorProfile | undefined {
+  const key = actorKey(role);
+  if (!key) return undefined;
+  return doc.value.actorProfiles?.[key];
+}
+
+function anchorPercent(role: ActorRole, kind: AnchorKind, axis: "forward" | "up"): number {
+  const profile = storedActorProfile(role);
+  const point = kind === "muzzle" ? resolveMuzzle(profile) : resolveHitPoint(profile);
+  return Math.round(point[axis] * 100);
+}
+
+function ensureActorProfile(role: ActorRole): ActorProfile {
+  const key = role === "character" ? (doc.value.activeCharacterKey ?? "player:default") : (doc.value.activeOpponentKey ?? "custom_boss:preview");
+  if (role === "character") doc.value.activeCharacterKey = key;
+  else doc.value.activeOpponentKey = key;
+  if (!doc.value.actorProfiles) doc.value.actorProfiles = {};
+  const existing = doc.value.actorProfiles[key];
+  if (existing) return existing;
+  const clip = role === "character" ? selectedCharacterClip.value : selectedOpponentClip.value;
+  const created: ActorProfile = {
+    entityKey: key,
+    ...(role === "opponent" && key === "custom_boss:preview" ? { label: "当前对手" } : {}),
+    clipId: clip?.id ?? null,
+    facing: clip?.facing ?? "right",
+    scale: clip?.scale ?? 1,
+    offsetX: clip?.offsetX ?? 0,
+    offsetY: clip?.offsetY ?? 0,
+  };
+  doc.value.actorProfiles[key] = created;
+  return created;
+}
+
+function clampAnchor(axis: "forward" | "up", value: number): number {
+  const min = axis === "forward" ? -1.5 : -0.5;
+  const max = axis === "forward" ? 1.5 : 2;
+  return Math.min(max, Math.max(min, Math.round(value * 100) / 100));
+}
+
+function setAnchorPercent(role: ActorRole, kind: AnchorKind, axis: "forward" | "up", percent: number | undefined): void {
+  if (percent == null) return;
+  const profile = ensureActorProfile(role);
+  const current = kind === "muzzle" ? resolveMuzzle(profile) : resolveHitPoint(profile);
+  profile[kind] = { ...current, [axis]: clampAnchor(axis, percent / 100) };
+}
+
+function applyHitPreset(role: ActorRole, preset: string): void {
+  const point = HIT_PRESETS[preset];
+  if (!point) return;
+  ensureActorProfile(role).hitPoint = { ...point };
+}
+
+function hitPreset(role: ActorRole): string {
+  const point = storedActorProfile(role)?.hitPoint;
+  if (!point) return "chest";
+  for (const [name, preset] of Object.entries(HIT_PRESETS)) {
+    if (Math.abs(point.forward - preset.forward) < 0.001 && Math.abs(point.up - preset.up) < 0.001) return name;
+  }
+  return "";
+}
+
+function resetAnchors(): void {
+  for (const role of ["character", "opponent"] as const) {
+    const profile = storedActorProfile(role);
+    if (!profile) continue;
+    delete profile.muzzle;
+    delete profile.hitPoint;
+  }
+}
+
+function sideOfRole(role: ActorRole): Side {
+  if (role === "character") return doc.value.characterSide;
+  return doc.value.characterSide === "left" ? "right" : "left";
 }
 
 function startDuel(): void {
@@ -1210,6 +1485,30 @@ function setDuration(value: number | undefined): void {
   }
 }
 
+async function deleteSelectedFrames(): Promise<void> {
+  const clip = selectedClip.value;
+  if (!clip || selectedFrameIds.value.length === 0) return;
+  const count = selectedFrameIds.value.length;
+  try {
+    await ElMessageBox.confirm(`从「${clip.name}」拿掉选中的 ${count} 帧？保存草稿前可以撤销。`, "删除帧", {
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+  } catch {
+    return;
+  }
+  pushUndo();
+  const ids = new Set(selectedFrameIds.value);
+  clip.frames = clip.frames.filter((frame) => !ids.has(frame.id));
+  selectedFrameIds.value = [];
+  if (pinnedHiddenId.value && ids.has(pinnedHiddenId.value)) pinnedHiddenId.value = null;
+  selectionPlayback.value = false;
+  playing.value = false;
+  if (slider.value > sliderMax.value) slider.value = sliderMax.value;
+  ElMessage.success(`已拿掉 ${count} 帧。保存草稿前可以撤销。`);
+}
+
 function setHidden(value: string | number | boolean): void {
   const hidden = value === true;
   const clip = selectedClip.value;
@@ -1230,6 +1529,7 @@ function focusFrame(index: number, extend: boolean): void {
   if (!clip) return;
   const frame = clip.frames[index];
   if (!frame) return;
+  selectionPlayback.value = false;
   playing.value = false;
   if (loopAction.value && frame.action !== loopAction.value) {
     loopAction.value = null;
@@ -1264,16 +1564,69 @@ function onFramePointerEnter(index: number): void {
 }
 
 function onSlide(): void {
+  selectionPlayback.value = false;
   playing.value = false;
   pinnedHiddenId.value = null;
+  highlightFrame(playable.value[Math.min(slider.value, sliderMax.value)]?.frame);
+}
+
+function highlightFrame(frame: PreviewFrame | undefined): void {
+  const clip = selectedClip.value;
+  if (!clip || !frame) return;
+  const index = clip.frames.findIndex((item) => item.id === frame.id);
+  if (index < 0) return;
+  anchorIndex.value = index;
+  if (!(selectedFrameIds.value.length === 1 && selectedFrameIds.value[0] === frame.id)) {
+    selectedFrameIds.value = [frame.id];
+  }
+  const strip = filmStrip.value;
+  const cell = strip?.children.item(index) as HTMLElement | null;
+  if (!strip || !cell) return;
+  const left = cell.offsetLeft;
+  const right = left + cell.offsetWidth;
+  if (left < strip.scrollLeft) strip.scrollLeft = left;
+  else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
 }
 
 function step(delta: number): void {
-  playing.value = false;
+  const clip = selectedClip.value;
+  if (!clip || clip.frames.length === 0) return;
+  const currentIndex = shownClipIndex.value;
+  const nextIndex = currentIndex < 0 ? (delta > 0 ? 0 : -1) : currentIndex + delta;
+  if (nextIndex < 0 || nextIndex >= clip.frames.length) return;
+  focusFrame(nextIndex, false);
+}
+
+function togglePlay(): void {
+  if (playing.value) {
+    playing.value = false;
+    return;
+  }
+  selectionPlayback.value = false;
+  playing.value = true;
+}
+
+function playSelection(): void {
+  const frames = selectionSequence.value.slice();
+  if (frames.length === 0) return;
+  selectionPlaylist.value = frames;
+  loopAction.value = null;
+  selectionCursor.value = 0;
+  organizeElapsed = 0;
+  selectionPlayback.value = true;
+  revealFrame(frames[0]);
+  playing.value = true;
+}
+
+function revealFrame(frame: PreviewFrame | undefined): void {
+  if (!frame) return;
+  if (frame.hidden) {
+    pinnedHiddenId.value = frame.id;
+    return;
+  }
   pinnedHiddenId.value = null;
-  const next = slider.value + delta;
-  if (next < 0 || next >= playable.value.length) return;
-  slider.value = next;
+  const playIndex = playable.value.findIndex((item) => item.frame.id === frame.id);
+  if (playIndex >= 0) slider.value = playIndex;
 }
 
 function bandStyle(block: BandBlock): Record<string, string> {
@@ -1436,6 +1789,8 @@ async function loadDraft(): Promise<void> {
     everSaved.value = body.draft != null;
     loaded.value = true;
     selectedClipId.value = doc.value.characterClipId ?? doc.value.clips[0]?.id ?? "";
+    const opened = doc.value.clips.find((clip) => clip.id === selectedClipId.value);
+    if (opened) libraryTab.value = clipCategoryOf(opened);
     await preload();
     try {
       await api("/admin/battle-preview/prune", { method: "POST", body: JSON.stringify({ keep: [] }) });
@@ -1464,6 +1819,7 @@ async function saveDraft(): Promise<boolean> {
     doc.value = saved.draft;
     savedRaw.value = JSON.stringify(saved.draft);
     everSaved.value = true;
+    undoStack.value = [];
     ElMessage.success("草稿已保存，不会改到线上。");
     return true;
   } catch (error) {
@@ -1526,11 +1882,13 @@ function clearImages(): void {
 }
 
 function adoptClip(clip: PreviewClip): void {
+  clip.category = libraryTab.value;
   doc.value.clips.push(clip);
-  if (!doc.value.characterClipId) {
+  if (libraryTab.value === "character" && !doc.value.characterClipId) {
     doc.value.characterClipId = clip.id;
-    doc.value.opponentClipId = clip.id;
+    if (!doc.value.opponentClipId) doc.value.opponentClipId = clip.id;
   }
+  if (libraryTab.value === "boss" && !doc.value.opponentClipId) doc.value.opponentClipId = clip.id;
   selectedClipId.value = clip.id;
   selectedFrameIds.value = [];
   void preload();
@@ -1538,6 +1896,7 @@ function adoptClip(clip: PreviewClip): void {
 
 function openUpload(): void {
   uploadPhase.value = "pick";
+  uploadMode.value = "append";
   uploadFiles.value = [];
   uploadError.value = "";
   uploadPercent.value = 0;
@@ -1560,6 +1919,12 @@ function startUpload(): void {
   uploadPercent.value = 5;
   uploadError.value = "";
   const form = new FormData();
+  const targetClip = selectedClip.value;
+  const replacing = uploadMode.value === "replace" && targetClip != null;
+  if (targetClip) {
+    form.append("clipId", targetClip.id);
+    form.append("mode", replacing ? "replace" : "append");
+  }
   for (const file of uploadFiles.value) form.append("files", file);
   const xhr = new XMLHttpRequest();
   uploadXhr = xhr;
@@ -1591,9 +1956,34 @@ function startUpload(): void {
       finishUploadError(message);
       return;
     }
-    const body = JSON.parse(xhr.responseText) as { clip: PreviewClip };
+    const body = JSON.parse(xhr.responseText) as { clip?: PreviewClip; frames?: PreviewFrame[] };
     uploadStep.value = "完成";
     uploadPercent.value = 100;
+    const target = targetClip ? doc.value.clips.find((clip) => clip.id === targetClip.id) ?? null : null;
+    if (body.frames && target) {
+      pushUndo();
+      if (replacing) target.frames = body.frames;
+      else target.frames.push(...body.frames);
+      selectedClipId.value = target.id;
+      selectedFrameIds.value = [];
+      uploadPhase.value = "pick";
+      uploadOpen.value = false;
+      void preload();
+      ElMessage.success(
+        replacing
+          ? `已覆盖，现在是 ${body.frames.length} 帧。还没保存，刷新会丢掉这次上传。`
+          : `又接上 ${body.frames.length} 帧。原来的帧和动作标注留着。还没保存，刷新会丢掉这次上传。`,
+      );
+      return;
+    }
+    if (body.frames && !target) {
+      finishUploadError("当前人物不在了，帧没有接上");
+      return;
+    }
+    if (!body.clip) {
+      finishUploadError("上传结果不完整");
+      return;
+    }
     uploadPhase.value = "pick";
     adoptClip(body.clip);
     uploadOpen.value = false;
@@ -1717,20 +2107,29 @@ function drawCheck(): void {
     return;
   }
   const index = clip.frames.findIndex((frame) => frame.id === current.id);
+  const blend: BlendMode = addPreview.value && clipCategoryOf(clip) === "skill" ? "add" : "normal";
   if (onion.value) {
-    drawFit(ctx, imageOf(clip.frames[index - 1]), 0.28, cw, ch);
-    drawFit(ctx, imageOf(clip.frames[index + 1]), 0.22, cw, ch);
+    drawFit(ctx, imageOf(clip.frames[index - 1]), 0.28, cw, ch, blend);
+    drawFit(ctx, imageOf(clip.frames[index + 1]), 0.22, cw, ch, blend);
   }
-  drawFit(ctx, imageOf(current), 1, cw, ch);
+  drawFit(ctx, imageOf(current), 1, cw, ch, blend);
 }
 
-function drawFit(ctx: CanvasRenderingContext2D, image: HTMLImageElement | undefined, alpha: number, cw = 840, ch = 480): void {
+function drawFit(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | undefined,
+  alpha: number,
+  cw = 840,
+  ch = 480,
+  blend: BlendMode = "normal",
+): void {
   if (!image) return;
   const scale = Math.min(cw / image.width, ch / image.height);
   const width = image.width * scale;
   const height = image.height * scale;
   ctx.save();
   ctx.globalAlpha = alpha;
+  if (blend === "add") ctx.globalCompositeOperation = "lighter";
   ctx.drawImage(image, (cw - width) / 2, (ch - height) / 2, width, height);
   ctx.restore();
 }
@@ -1776,18 +2175,25 @@ function actorAnchors(
   return { x, y, scale, mirror };
 }
 
+function profileKeyForSide(side: Side): string | null {
+  if (side === doc.value.characterSide) return doc.value.activeCharacterKey ?? null;
+  return doc.value.activeOpponentKey ?? null;
+}
+
 function muzzlePoint(side: Side, clip: PreviewClip | null, profileKey?: string | null): { x: number; y: number } {
   const anchor = actorAnchors(side, clip, profileKey);
-  const dir = side === "left" ? 1 : -1;
+  const dir: 1 | -1 = side === "left" ? 1 : -1;
   const h = DISPLAY_H * anchor.scale;
-  return { x: anchor.x + dir * h * 0.25, y: anchor.y - h * 0.55 };
+  const profile = profileKey ? doc.value.actorProfiles?.[profileKey] : undefined;
+  return anchorStagePoint(anchor.x, anchor.y, h, dir, resolveMuzzle(profile));
 }
 
 function targetChestPoint(side: Side, clip: PreviewClip | null, profileKey?: string | null): { x: number; y: number } {
   const anchor = actorAnchors(side, clip, profileKey);
-  const dir = side === "left" ? 1 : -1;
+  const dir: 1 | -1 = side === "left" ? 1 : -1;
   const h = DISPLAY_H * anchor.scale;
-  return { x: anchor.x - dir * h * 0.15, y: anchor.y - h * 0.5 };
+  const profile = profileKey ? doc.value.actorProfiles?.[profileKey] : undefined;
+  return anchorStagePoint(anchor.x, anchor.y, h, dir, resolveHitPoint(profile));
 }
 
 function drawStage(): void {
@@ -1812,7 +2218,7 @@ function drawStage(): void {
   }
 
   const pose = poseAt(doc.value, plan.value, playhead.value);
-  const shakePx = plan.value.hitFeel.shakeIntensity * pose.shakeRatio;
+  const shakePx = editAnchors.value ? 0 : plan.value.hitFeel.shakeIntensity * pose.shakeRatio;
   ctx.save();
   if (shakePx > 0.5) {
     const dx = (Math.random() * 2 - 1) * shakePx;
@@ -1829,24 +2235,28 @@ function drawStage(): void {
   const deliveryType = skillClip?.deliveryType ?? "straight";
   const arcHeight = skillClip?.arcHeight ?? 120;
 
-  drawActor(ctx, attackerSide, pose.attackerFrameId, attackerClip, 0);
-  drawActor(ctx, defenderSide, pose.defenderFrameId, defenderClip, deliveryType === "self" ? 0 : pose.flashAlpha);
+  const attackerKey = profileKeyForSide(attackerSide);
+  const defenderKey = profileKeyForSide(defenderSide);
+  drawActor(ctx, attackerSide, pose.attackerFrameId, attackerClip, 0, attackerKey);
+  drawActor(ctx, defenderSide, pose.defenderFrameId, defenderClip, deliveryType === "self" ? 0 : pose.flashAlpha, defenderKey);
 
-  const startPt = muzzlePoint(attackerSide, attackerClip);
-  const endPt = targetChestPoint(defenderSide, defenderClip);
+  const skillProfile = doc.value.activeSkillKey ? doc.value.skillProfiles?.[doc.value.activeSkillKey] : undefined;
+  const visual = resolveSkillVisual(skillClip, skillProfile);
+  const startPt = muzzlePoint(attackerSide, attackerClip, attackerKey);
+  const endPt = targetChestPoint(defenderSide, defenderClip, defenderKey);
   const progress = projectileProgress(plan.value, playhead.value);
   if (progress != null && pose.projectileFrameId) {
-    const pt = projectilePoint(startPt.x, startPt.y, endPt.x, endPt.y, progress, deliveryType, arcHeight);
-    drawCentered(ctx, images.get(pose.projectileFrameId), pt.x, pt.y, 140, attackerSide === "right");
+    drawFlying(ctx, pose.projectileFrameId, startPt, endPt, progress, deliveryType, arcHeight, attackerSide, visual);
   }
   if (pose.impactFrameId) {
     const impactSide = deliveryType === "self" ? attackerSide : defenderSide;
     const impactClip = deliveryType === "self" ? attackerClip : defenderClip;
-    const impactPt = targetChestPoint(impactSide, impactClip);
-    drawCentered(ctx, images.get(pose.impactFrameId), impactPt.x, impactPt.y, 180, false);
+    const impactKey = deliveryType === "self" ? attackerKey : defenderKey;
+    const impactPt = targetChestPoint(impactSide, impactClip, impactKey);
+    drawBurst(ctx, pose.impactFrameId, impactPt, visual);
   }
   if (pose.showNumber) {
-    const numAnchor = actorAnchors(defenderSide, defenderClip);
+    const numAnchor = actorAnchors(defenderSide, defenderClip, defenderKey);
     drawDamageText(ctx, plan.value.numberText, numAnchor.x, numAnchor.y - DISPLAY_H * numAnchor.scale - 70, false, 0, "演示");
   }
   if (showMockUi.value) {
@@ -1856,9 +2266,10 @@ function drawStage(): void {
     mark(ctx, startPt.x, startPt.y, "出手");
     if (plan.value.projectileStartMs != null) mark(ctx, (startPt.x + endPt.x) / 2, Math.min(startPt.y, endPt.y) - 60, "飞出");
     mark(ctx, endPt.x, endPt.y, "命中");
-    const defAnchor = actorAnchors(defenderSide, defenderClip);
+    const defAnchor = actorAnchors(defenderSide, defenderClip, defenderKey);
     mark(ctx, defAnchor.x, defAnchor.y - DISPLAY_H * defAnchor.scale - 130, "数字");
   }
+  if (editAnchors.value) drawAnchorHandles(ctx);
   ctx.restore();
 }
 
@@ -1878,15 +2289,18 @@ function drawDuelStage(ctx: CanvasRenderingContext2D, tl: DuelTimeline, pose: Du
     const defKey = proj.defenderSide === "left" ? leftKey : rightKey;
     const startPt = muzzlePoint(proj.attackerSide, atkClip, atkKey);
     const endPt = targetChestPoint(proj.defenderSide, defClip, defKey);
-    const pt = projectilePoint(startPt.x, startPt.y, endPt.x, endPt.y, proj.progress, proj.deliveryType, proj.arcHeight);
-    drawCentered(ctx, images.get(proj.frameId), pt.x, pt.y, 140, proj.attackerSide === "right");
+    drawFlying(ctx, proj.frameId, startPt, endPt, proj.progress, proj.deliveryType, proj.arcHeight, proj.attackerSide, {
+      projectileSize: proj.projectileSize,
+      blendMode: proj.blendMode,
+      rotateToDirection: proj.rotateToDirection,
+    });
   }
 
   for (const imp of pose.impacts) {
     const targetClip = imp.side === "left" ? leftClip : rightClip;
     const targetKey = imp.side === "left" ? leftKey : rightKey;
     const pt = targetChestPoint(imp.side, targetClip, targetKey);
-    drawCentered(ctx, images.get(imp.frameId), pt.x, pt.y, 180, false);
+    drawBurst(ctx, imp.frameId, pt, { impactSize: imp.impactSize, blendMode: imp.blendMode });
   }
 
   for (const num of pose.numbers) {
@@ -2044,22 +2458,181 @@ function drawActor(
   ctx.restore();
 }
 
+type FxDrawOptions = {
+  mirror?: boolean;
+  angle?: number | null;
+  blend?: BlendMode;
+};
+
+function drawFlying(
+  ctx: CanvasRenderingContext2D,
+  frameId: string,
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  progress: number,
+  deliveryType: DeliveryType,
+  arcHeight: number,
+  attackerSide: Side,
+  visual: { projectileSize: number; blendMode: BlendMode; rotateToDirection: boolean },
+): void {
+  const pt = projectilePoint(start.x, start.y, end.x, end.y, progress, deliveryType, arcHeight);
+  const angle = visual.rotateToDirection
+    ? projectileAngle(start.x, start.y, end.x, end.y, progress, deliveryType, arcHeight)
+    : null;
+  drawCentered(ctx, images.get(frameId), pt.x, pt.y, visual.projectileSize, {
+    mirror: angle == null && attackerSide === "right",
+    angle,
+    blend: visual.blendMode,
+  });
+}
+
+function drawBurst(
+  ctx: CanvasRenderingContext2D,
+  frameId: string,
+  pt: { x: number; y: number },
+  visual: { impactSize: number; blendMode: BlendMode },
+): void {
+  drawCentered(ctx, images.get(frameId), pt.x, pt.y, visual.impactSize, { blend: visual.blendMode });
+}
+
 function drawCentered(
   ctx: CanvasRenderingContext2D,
   image: HTMLImageElement | undefined,
   x: number,
   y: number,
   height: number,
-  mirror = false,
+  options: FxDrawOptions | boolean = false,
 ): void {
   if (!image) return;
+  const fx: FxDrawOptions = typeof options === "boolean" ? { mirror: options } : options;
   const scale = height / image.height;
   const width = image.width * scale;
   ctx.save();
+  if (fx.blend === "add") ctx.globalCompositeOperation = "lighter";
   ctx.translate(x, y);
-  if (mirror) ctx.scale(-1, 1);
+  if (fx.angle != null && Number.isFinite(fx.angle)) {
+    if (Math.cos(fx.angle) >= 0) ctx.rotate(fx.angle);
+    else {
+      ctx.rotate(fx.angle - Math.PI);
+      ctx.scale(-1, 1);
+    }
+  } else if (fx.mirror) {
+    ctx.scale(-1, 1);
+  }
   ctx.drawImage(image, -width / 2, -height / 2, width, height);
   ctx.restore();
+}
+
+function drawAnchorHandles(ctx: CanvasRenderingContext2D): void {
+  const roles: ActorRole[] = [];
+  if (selectedCharacterClip.value) roles.push("character");
+  if (selectedOpponentClip.value) roles.push("opponent");
+  for (const role of roles) {
+    const side = sideOfRole(role);
+    const clip = role === "character" ? selectedCharacterClip.value : selectedOpponentClip.value;
+    const key = profileKeyForSide(side);
+    const muzzle = muzzlePoint(side, clip, key);
+    const hit = targetChestPoint(side, clip, key);
+    drawHandle(ctx, muzzle.x, muzzle.y, "#3b82f6", anchorHandleText(role, "muzzle"));
+    drawHandle(ctx, hit.x, hit.y, "#e36d6d", anchorHandleText(role, "hitPoint"));
+  }
+}
+
+function anchorHandleText(role: ActorRole, kind: AnchorKind): string {
+  const who = role === "character" ? "人物" : "对手";
+  const what = kind === "muzzle" ? "出手" : "命中";
+  return `${who}${what} 前${anchorPercent(role, kind, "forward")} 上${anchorPercent(role, kind, "up")}`;
+}
+
+function drawHandle(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, text: string): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.fillStyle = color;
+  ctx.arc(x, y, 36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.font = "28px sans-serif";
+  ctx.textBaseline = "middle";
+  const width = ctx.measureText(text).width;
+  const placeLeft = x > STAGE_W * 0.62;
+  const boxX = placeLeft ? x - width - 64 : x + 48;
+  ctx.textAlign = "left";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+  ctx.fillRect(boxX, y - 20, width + 16, 40);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, boxX + 8, y);
+  ctx.restore();
+}
+
+const dragAnchor = ref<{ role: ActorRole; kind: AnchorKind } | null>(null);
+
+function canvasPoint(event: PointerEvent): { x: number; y: number } | null {
+  const canvas = stageCanvas.value;
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+    y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+  };
+}
+
+function onStagePointerDown(event: PointerEvent): void {
+  if (!editAnchors.value || previewTab.value !== "strike") return;
+  const pt = canvasPoint(event);
+  if (!pt) return;
+  let best: { role: ActorRole; kind: AnchorKind } | null = null;
+  let bestDistance = 90;
+  for (const role of ["character", "opponent"] as const) {
+    const clip = role === "character" ? selectedCharacterClip.value : selectedOpponentClip.value;
+    if (!clip) continue;
+    const side = sideOfRole(role);
+    const key = profileKeyForSide(side);
+    const points: { kind: AnchorKind; x: number; y: number }[] = [
+      { kind: "muzzle", ...muzzlePoint(side, clip, key) },
+      { kind: "hitPoint", ...targetChestPoint(side, clip, key) },
+    ];
+    for (const point of points) {
+      const distance = Math.hypot(point.x - pt.x, point.y - pt.y);
+      if (distance < bestDistance) {
+        best = { role, kind: point.kind };
+        bestDistance = distance;
+      }
+    }
+  }
+  if (!best) return;
+  dragAnchor.value = best;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  event.preventDefault();
+}
+
+function onStagePointerMove(event: PointerEvent): void {
+  const drag = dragAnchor.value;
+  if (!drag) return;
+  const pt = canvasPoint(event);
+  if (!pt) return;
+  writeAnchorFromCanvas(drag.role, drag.kind, pt);
+}
+
+function onStagePointerUp(): void {
+  dragAnchor.value = null;
+}
+
+function writeAnchorFromCanvas(role: ActorRole, kind: AnchorKind, point: { x: number; y: number }): void {
+  const side = sideOfRole(role);
+  const clip = role === "character" ? selectedCharacterClip.value : selectedOpponentClip.value;
+  const key = profileKeyForSide(side);
+  const anchor = actorAnchors(side, clip, key);
+  const dir: 1 | -1 = side === "left" ? 1 : -1;
+  const height = DISPLAY_H * anchor.scale;
+  if (height <= 0) return;
+  const profile = ensureActorProfile(role);
+  profile[kind] = {
+    forward: clampAnchor("forward", (dir * (point.x - anchor.x)) / height),
+    up: clampAnchor("up", (anchor.y - point.y) / height),
+  };
 }
 
 function mark(ctx: CanvasRenderingContext2D, x: number, y: number, text: string): void {
@@ -2075,27 +2648,59 @@ function imageOf(frame: PreviewFrame | undefined): HTMLImageElement | undefined 
   return frame ? images.get(frame.id) : undefined;
 }
 
+function advanceStrip(dt: number): void {
+  const frames = playable.value;
+  if (frames.length === 0) {
+    playing.value = false;
+    return;
+  }
+  organizeElapsed += dt;
+  let guard = 0;
+  while (guard < 8 && frames[slider.value] && organizeElapsed >= frames[slider.value].frame.durationMs) {
+    organizeElapsed -= frames[slider.value].frame.durationMs;
+    if (slider.value >= frames.length - 1) {
+      if (loop.value) slider.value = 0;
+      else {
+        playing.value = false;
+        organizeElapsed = 0;
+        break;
+      }
+    } else slider.value += 1;
+    guard += 1;
+  }
+  highlightFrame(frames[Math.min(slider.value, frames.length - 1)]?.frame);
+}
+
+function advanceSelection(dt: number): void {
+  const frames = selectionPlaylist.value;
+  if (frames.length === 0) {
+    playing.value = false;
+    selectionPlayback.value = false;
+    return;
+  }
+  if (selectionCursor.value >= frames.length) selectionCursor.value = 0;
+  organizeElapsed += dt;
+  let guard = 0;
+  while (guard < 8 && frames[selectionCursor.value] && organizeElapsed >= frames[selectionCursor.value].durationMs) {
+    organizeElapsed -= frames[selectionCursor.value].durationMs;
+    if (selectionCursor.value >= frames.length - 1) {
+      if (loop.value) selectionCursor.value = 0;
+      else {
+        playing.value = false;
+        organizeElapsed = 0;
+        break;
+      }
+    } else selectionCursor.value += 1;
+    guard += 1;
+  }
+  revealFrame(frames[selectionCursor.value]);
+}
+
 function tick(now: number): void {
   const dt = Math.max(0, now - lastTick);
   if (mode.value === "organize" && playing.value) {
-    const frames = playable.value;
-    if (frames.length === 0) playing.value = false;
-    else {
-      organizeElapsed += dt;
-      let guard = 0;
-      while (guard < 8 && frames[slider.value] && organizeElapsed >= frames[slider.value].frame.durationMs) {
-        organizeElapsed -= frames[slider.value].frame.durationMs;
-        if (slider.value >= frames.length - 1) {
-          if (loop.value) slider.value = 0;
-          else {
-            playing.value = false;
-            organizeElapsed = 0;
-            break;
-          }
-        } else slider.value += 1;
-        guard += 1;
-      }
-    }
+    if (selectionPlayback.value) advanceSelection(dt);
+    else advanceStrip(dt);
   }
   if (mode.value === "preview" && previewTab.value === "strike" && strikePlaying.value) {
     const duration = Math.max(plan.value.durationMs, 1);
@@ -2140,9 +2745,10 @@ watch([duelLeft, duelRight], () => {
 }, { deep: true });
 
 watch(playing, (value) => {
-  if (!value) return;
+  if (!value || selectionPlayback.value) return;
   organizeElapsed = 0;
   if (playable.value.length > 0 && slider.value >= playable.value.length - 1) slider.value = 0;
+  highlightFrame(playable.value[Math.min(slider.value, Math.max(playable.value.length - 1, 0))]?.frame);
 });
 
 watch(previewTab, (tab) => {
@@ -2157,6 +2763,10 @@ watch(previewTab, (tab) => {
 
 watch(playable, (frames) => {
   if (slider.value > frames.length - 1) slider.value = Math.max(0, frames.length - 1);
+});
+
+watch(libraryTab, () => {
+  keepTabSelection();
 });
 
 function stopRange(): void {
@@ -2284,6 +2894,32 @@ onUnmounted(() => {
   border: 1px solid var(--el-border-color);
   border-radius: 8px;
 }
+.library {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.library-tabs {
+  display: flex;
+  width: 100%;
+  margin-bottom: 8px;
+}
+.library-tabs :deep(.el-radio-button) {
+  flex: 1;
+}
+.library-tabs :deep(.el-radio-button__inner) {
+  width: 100%;
+  padding-left: 0;
+  padding-right: 0;
+}
+.library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.upload-anchor {
+  align-self: flex-start;
+}
 .col-main {
   flex: 1;
   min-width: 0;
@@ -2300,13 +2936,54 @@ onUnmounted(() => {
   margin: 12px 0 6px;
   font-size: 13px;
 }
-.wide {
-  width: 100%;
+.frame-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 14px 12px;
 }
-.stack {
+.frame-inspector h2,
+.frame-inspector .field,
+.frame-inspector .hint,
+.frame-inspector p {
+  margin: 0;
+}
+.inspector-block {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: 10px;
+}
+.inspector-block .el-select {
+  width: 100%;
+}
+.frame-inspector .quick {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.frame-inspector .quick .el-button + .el-button {
+  margin-left: 0;
+}
+.timing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.wide {
+  width: 100%;
+}
+.stack,
+.upload-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.upload-mode {
+  gap: 6px;
+  margin: 12px 0;
 }
 .clip-row,
 .action-row,
@@ -2392,8 +3069,8 @@ onUnmounted(() => {
 .preview-layout {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: 640px minmax(0, 1fr);
   gap: 12px;
   margin-top: 8px;
 }
@@ -2401,8 +3078,9 @@ onUnmounted(() => {
   width: 100%;
 }
 .preview-side {
-  width: 420px;
-  flex: none;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   display: flex;
@@ -2438,11 +3116,13 @@ onUnmounted(() => {
   padding: 12px 0;
 }
 .preview-layout .stage-center {
-  flex: 1;
+  width: auto;
   min-width: 0;
-  min-height: 0;
   height: 100%;
   align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 8px 0;
 }
 .phone {
   height: 96%;
@@ -2454,9 +3134,11 @@ onUnmounted(() => {
   background: #163024;
 }
 .preview-layout .phone {
-  height: calc(100vh - 220px);
-  max-height: 100%;
   width: auto;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1080 / 2340;
 }
 .phone.bare {
   border-color: transparent;
@@ -2659,12 +3341,39 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 6px;
 }
-.transform-row {
-  display: grid;
-  grid-template-columns: 34px 1fr 1fr 1fr auto;
-  gap: 4px;
+.transform-row,
+.tune-grid {
   align-items: center;
   font-size: 12px;
+}
+.tune-grid {
+  display: grid;
+  gap: 8px 10px;
+  justify-content: start;
+  width: max-content;
+  max-width: 100%;
+}
+.body-tune {
+  grid-template-columns: 48px 128px 128px 128px 72px;
+}
+.anchor-tune {
+  grid-template-columns: 72px 96px 128px 128px;
+}
+.tune-h {
+  color: var(--el-text-color-secondary);
+}
+.tune-grid :deep(.el-input-number) {
+  width: 128px;
+}
+.preview-side .anchor-tune :deep(.el-select) {
+  width: 96px;
+}
+.tune-grid .el-button {
+  width: 72px;
+  margin: 0;
+}
+.tune-reset {
+  align-self: flex-start;
 }
 .skill-delivery {
   margin-top: 6px;

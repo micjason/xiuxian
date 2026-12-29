@@ -34,6 +34,15 @@ export const CLIP_CATEGORY_LABEL: Record<ClipCategory, string> = {
   skill: "技能",
 };
 
+/** 相对角色显示身高的比例。forward 朝向对手为正，up 向上为正。 */
+export type AnchorPoint = { forward: number; up: number };
+export type BlendMode = "normal" | "add";
+
+export const DEFAULT_MUZZLE: AnchorPoint = { forward: 0.25, up: 0.55 };
+export const DEFAULT_HIT_POINT: AnchorPoint = { forward: -0.15, up: 0.5 };
+export const DEFAULT_PROJECTILE_SIZE = 140;
+export const DEFAULT_IMPACT_SIZE = 180;
+
 export const DELIVERY_TYPE_LABEL: Record<DeliveryType, string> = {
   straight: "直线飞",
   arc: "抛物线飞",
@@ -82,6 +91,8 @@ export type ActorProfile = {
   scale: number;
   offsetX: number;
   offsetY: number;
+  muzzle?: AnchorPoint;
+  hitPoint?: AnchorPoint;
 };
 
 export type SkillProfile = {
@@ -100,6 +111,10 @@ export type SkillProfile = {
   numberOffsetMs: number;
   defenderHitOffsetMs: number;
   hitFeel: HitFeelConfig;
+  projectileSize?: number;
+  impactSize?: number;
+  blendMode?: BlendMode;
+  rotateToDirection?: boolean;
 };
 
 export type DuelFighterPreset = {
@@ -129,6 +144,10 @@ export type PreviewClip = {
   deliveryType?: DeliveryType;
   arcHeight?: number;
   flightMs?: number | null;
+  projectileSize?: number;
+  impactSize?: number;
+  blendMode?: BlendMode;
+  rotateToDirection?: boolean;
 };
 
 export type BattlePreviewDocument = {
@@ -358,6 +377,73 @@ export function projectilePoint(
     return { x, y: linearY - lift };
   }
   return { x, y: linearY };
+}
+
+/** 读档案里的出手点，没有就用现在写死的位置。 */
+export function resolveMuzzle(profile?: ActorProfile | null): AnchorPoint {
+  return resolveAnchor(profile?.muzzle, DEFAULT_MUZZLE);
+}
+
+/** 读档案里的命中点，没有就用现在的胸口位置。 */
+export function resolveHitPoint(profile?: ActorProfile | null): AnchorPoint {
+  return resolveAnchor(profile?.hitPoint, DEFAULT_HIT_POINT);
+}
+
+function resolveAnchor(point: AnchorPoint | undefined, fallback: AnchorPoint): AnchorPoint {
+  if (!point || !Number.isFinite(point.forward) || !Number.isFinite(point.up)) return { ...fallback };
+  return { forward: point.forward, up: point.up };
+}
+
+/** 把身高比例换成舞台坐标。dir 为 1 时角色在左边、朝右为正。 */
+export function anchorStagePoint(
+  feetX: number,
+  feetY: number,
+  height: number,
+  dir: 1 | -1,
+  point: AnchorPoint,
+): { x: number; y: number } {
+  return { x: feetX + dir * height * point.forward, y: feetY - height * point.up };
+}
+
+type SkillVisualSource = {
+  projectileSize?: number;
+  impactSize?: number;
+  blendMode?: BlendMode;
+  rotateToDirection?: boolean;
+};
+
+export type SkillVisual = {
+  projectileSize: number;
+  impactSize: number;
+  blendMode: BlendMode;
+  rotateToDirection: boolean;
+};
+
+/** 先读 primary，没有再读 fallback。都没有就用现在的固定大小和普通绘制。 */
+export function resolveSkillVisual(primary?: SkillVisualSource | null, fallback?: SkillVisualSource | null): SkillVisual {
+  return {
+    projectileSize: primary?.projectileSize ?? fallback?.projectileSize ?? DEFAULT_PROJECTILE_SIZE,
+    impactSize: primary?.impactSize ?? fallback?.impactSize ?? DEFAULT_IMPACT_SIZE,
+    blendMode: primary?.blendMode ?? fallback?.blendMode ?? "normal",
+    rotateToDirection: primary?.rotateToDirection ?? fallback?.rotateToDirection ?? false,
+  };
+}
+
+/** 飞行轨迹在某个进度的运动方向（弧度，0 = 朝右）。 */
+export function projectileAngle(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  progress: number,
+  deliveryType: DeliveryType = "straight",
+  arcHeight = 120,
+): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  const next = clamped >= 0.98 ? clamped - 0.02 : clamped + 0.02;
+  const from = projectilePoint(startX, startY, endX, endY, Math.min(clamped, next), deliveryType, arcHeight);
+  const to = projectilePoint(startX, startY, endX, endY, Math.max(clamped, next), deliveryType, arcHeight);
+  return Math.atan2(to.y - from.y, to.x - from.x);
 }
 
 export function resolveStrike(doc: BattlePreviewDocument): StrikePlan {

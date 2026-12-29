@@ -1,9 +1,14 @@
 import {
+  anchorStagePoint,
   clientPlayback,
   defaultHitFeel,
   emptyDocument,
   poseAt,
+  projectileAngle,
   projectilePoint,
+  resolveHitPoint,
+  resolveMuzzle,
+  resolveSkillVisual,
   resolveStrike,
   shouldMirrorClip,
   visibleActionFrames,
@@ -200,7 +205,125 @@ describe("battle preview strike", () => {
 
     const parsed = parseDocument(doc);
     expect(parsed.actorProfiles?.["player:default"]?.scale).toBe(1.2);
+    expect(parsed.actorProfiles?.["player:default"]?.muzzle).toBeUndefined();
     expect(parsed.skillProfiles?.["skill:thunder"]?.hitFeel.castSfx).toBe("thunder");
+    expect(parsed.skillProfiles?.["skill:thunder"]?.blendMode).toBeUndefined();
+    expect(parsed.skillProfiles?.["skill:thunder"]?.projectileSize).toBeUndefined();
+    expect(parsed.clips[0]?.blendMode).toBeUndefined();
     expect(parsed.duelPreset?.right.name).toBe("黑风大王");
+  });
+
+  it("keeps the old muzzle and hit positions when anchors are missing", () => {
+    expect(resolveMuzzle(undefined)).toEqual({ forward: 0.25, up: 0.55 });
+    expect(resolveHitPoint(undefined)).toEqual({ forward: -0.15, up: 0.5 });
+    const profile = {
+      entityKey: "player:default",
+      clipId,
+      facing: "right" as const,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    };
+    expect(resolveMuzzle(profile)).toEqual({ forward: 0.25, up: 0.55 });
+    expect(resolveHitPoint({ ...profile, hitPoint: { forward: 0, up: 1 } })).toEqual({ forward: 0, up: 1 });
+
+    const feetX = 200;
+    const feetY = 1000;
+    const height = 280;
+    expect(anchorStagePoint(feetX, feetY, height, 1, resolveMuzzle(undefined))).toEqual({
+      x: feetX + height * 0.25,
+      y: feetY - height * 0.55,
+    });
+    expect(anchorStagePoint(feetX, feetY, height, -1, resolveMuzzle(undefined))).toEqual({
+      x: feetX - height * 0.25,
+      y: feetY - height * 0.55,
+    });
+    expect(anchorStagePoint(feetX, feetY, height, 1, resolveHitPoint(undefined))).toEqual({
+      x: feetX - height * 0.15,
+      y: feetY - height * 0.5,
+    });
+    expect(anchorStagePoint(feetX, feetY, height, -1, resolveHitPoint(undefined))).toEqual({
+      x: feetX + height * 0.15,
+      y: feetY - height * 0.5,
+    });
+  });
+
+  it("points projectiles along the flight path", () => {
+    expect(projectileAngle(0, 0, 200, 0, 0.4, "straight", 0)).toBeCloseTo(0);
+    expect(projectileAngle(200, 0, 0, 0, 0.4, "straight", 0)).toBeCloseTo(Math.PI);
+    expect(projectileAngle(0, 500, 400, 500, 0.05, "arc", 120)).toBeLessThan(0);
+    expect(projectileAngle(0, 500, 400, 500, 0.95, "arc", 120)).toBeGreaterThan(0);
+    expect(resolveSkillVisual(undefined, undefined)).toEqual({
+      projectileSize: 140,
+      impactSize: 180,
+      blendMode: "normal",
+      rotateToDirection: false,
+    });
+    expect(resolveSkillVisual({ blendMode: "add", projectileSize: 240 }, { blendMode: "normal", projectileSize: 100 }).blendMode).toBe("add");
+    expect(resolveSkillVisual(undefined, { impactSize: 300, rotateToDirection: true }).impactSize).toBe(300);
+  });
+
+  it("accepts effect fields and rejects illegal ones", () => {
+    const doc = sample();
+    doc.clips[0]!.frames.forEach((frameItem, idx) => {
+      frameItem.name = `${String(idx).padStart(2, "0")}.png`;
+    });
+    doc.clips[0]!.blendMode = "add";
+    doc.clips[0]!.projectileSize = 200;
+    doc.clips[0]!.impactSize = 220;
+    doc.clips[0]!.rotateToDirection = true;
+    doc.actorProfiles = {
+      "player:default": {
+        entityKey: "player:default",
+        clipId,
+        facing: "right",
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+        muzzle: { forward: 0.4, up: 0.8 },
+        hitPoint: { forward: 0, up: 1 },
+      },
+    };
+    doc.skillProfiles = {
+      "skill:thunder": {
+        skillKey: "skill:thunder",
+        skillClipId: clipId,
+        deliveryType: "straight",
+        arcHeight: 120,
+        flightMs: null,
+        projectileFrame: 1,
+        projectileShiftMs: 0,
+        hitMode: "attackFrame",
+        hitFrame: 1,
+        hitShiftMs: 0,
+        impactOffsetMs: 0,
+        numberOffsetMs: 0,
+        defenderHitOffsetMs: 0,
+        hitFeel: defaultHitFeel(),
+        blendMode: "add",
+        projectileSize: 200,
+        impactSize: 220,
+        rotateToDirection: true,
+      },
+    };
+    const parsed = parseDocument(doc);
+    expect(parsed.clips[0]?.blendMode).toBe("add");
+    expect(parsed.clips[0]?.projectileSize).toBe(200);
+    expect(parsed.actorProfiles?.["player:default"]?.muzzle).toEqual({ forward: 0.4, up: 0.8 });
+    expect(parsed.actorProfiles?.["player:default"]?.hitPoint).toEqual({ forward: 0, up: 1 });
+    expect(parsed.skillProfiles?.["skill:thunder"]?.blendMode).toBe("add");
+    expect(parsed.skillProfiles?.["skill:thunder"]?.rotateToDirection).toBe(true);
+
+    const illegalBlend = structuredClone(doc);
+    illegalBlend.clips[0]!.blendMode = "screen" as "add";
+    expect(() => parseDocument(illegalBlend)).toThrow(/叠加方式/);
+
+    const illegalSize = structuredClone(doc);
+    illegalSize.skillProfiles!["skill:thunder"]!.projectileSize = 10;
+    expect(() => parseDocument(illegalSize)).toThrow(/飞出物大小/);
+
+    const illegalAnchor = structuredClone(doc);
+    illegalAnchor.actorProfiles!["player:default"]!.muzzle = { forward: 3, up: 0.5 };
+    expect(() => parseDocument(illegalAnchor)).toThrow(/出手点超出范围/);
   });
 });

@@ -2,6 +2,7 @@ import { access, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { battlePreviewDrafts } from "../../db/schema.js";
+import { FRAME_NAME } from "../animation/extract.js";
 import { AppError } from "../../shared/errors.js";
 import type { Db } from "../operations/record.js";
 import type { BattlePreviewDocument } from "./strike.js";
@@ -21,7 +22,7 @@ export function clipDirectory(clipId: string): string {
 }
 
 export function frameFile(clipId: string, name: string): string {
-  if (!/^\d{2}\.png$/.test(name)) throw new AppError("INVALID_INPUT", "帧文件名不正确");
+  if (!FRAME_NAME.test(name)) throw new AppError("INVALID_INPUT", "帧文件名不正确");
   return path.join(clipDirectory(clipId), name);
 }
 
@@ -59,6 +60,26 @@ export async function assertClipFiles(document: BattlePreviewDocument): Promise<
       }
     }
   }
+}
+
+export async function pruneUnusedFrames(document: BattlePreviewDocument): Promise<void> {
+  await Promise.all(
+    document.clips.map(async (clip) => {
+      let names: string[] = [];
+      try {
+        names = await readdir(clipDirectory(clip.id));
+      } catch {
+        return;
+      }
+      const keep = new Set(clip.frames.map((frame) => frame.name));
+      await Promise.all(
+        names.map(async (name) => {
+          if (!FRAME_NAME.test(name) || keep.has(name)) return;
+          await rm(path.join(clipDirectory(clip.id), name), { force: true });
+        }),
+      );
+    }),
+  );
 }
 
 /** 只删草稿目录里不再被保留的素材夹，不动动画包目录。 */
